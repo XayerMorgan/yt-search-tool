@@ -1036,6 +1036,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Init navigation
   Nav.init();
 
+  // App level UI
+  $('nav-help')?.addEventListener('click', () => {
+    ModalManager.open('modal-help');
+  });
+
   // Init other search options
   const drs = $('date-range-select');
   const cdr = $('custom-date-range');
