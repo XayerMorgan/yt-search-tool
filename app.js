@@ -12,15 +12,15 @@ const App = {
     terms: { or: [], and: [], xand: [], xor: [], negative: [] },
     apiEngine: 'serpapi',
     maxResults: 20,
-    country: 'us',
-    language: 'en',
+    country: 'any',
+    language: 'any',
     dateRange: 'any',
     dateAfter: '',
     dateBefore: '',
     autoKeep: true,
     results: [],
     lists: {},
-    settings: { serpApiKey: '', apifyToken: '', apifyActorId: 'apify/youtube-scraper' },
+    settings: { serpApiKey: '', apifyToken: '', apifyActorId: 'streamers/youtube-scraper' },
     masterPassword: null,
     keysUnlocked: false,
     settingsHavePassword: false,
@@ -215,15 +215,21 @@ const QueryBuilder = {
   },
 
   filter(results, terms) {
+    const match = (txt, t) => {
+      const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(`(?:^|[^\\p{L}\\p{N}])${esc}(?:[^\\p{L}\\p{N}]|$)`, 'iu');
+      return regex.test(txt);
+    };
+
     return results.filter(r => {
-      const txt = (`${r.title} ${r.channel || ''} ${r.snippet || ''}`).toLowerCase();
-      if (terms.and.length && !terms.and.every(t => txt.includes(t.toLowerCase()))) return false;
-      if (terms.xand.length && !terms.xand.every(t => txt.includes(t.toLowerCase()))) return false;
+      const txt = (`${r.title} ${r.channel || ''} ${r.snippet || ''}`);
+      if (terms.and.length && !terms.and.every(t => match(txt, t))) return false;
+      if (terms.xand.length && !terms.xand.every(t => match(txt, t))) return false;
       if (terms.xor.length) {
-        const hits = terms.xor.filter(t => txt.includes(t.toLowerCase())).length;
+        const hits = terms.xor.filter(t => match(txt, t)).length;
         if (hits !== 1) return false;
       }
-      if (terms.negative.length && terms.negative.some(t => txt.includes(t.toLowerCase()))) return false;
+      if (terms.negative.length && terms.negative.some(t => match(txt, t))) return false;
       return true;
     });
   },
@@ -328,10 +334,7 @@ const APIManager = {
       directError = err;
       console.warn('Direct fetch failed (CORS?), trying proxy...', err);
       try {
-        let proxyUrl = `https://corsproxy.io/?${encodeURIComponent(url)}`;
-        if (options.method && options.method.toUpperCase() === 'POST') {
-          proxyUrl = `https://thingproxy.freeboard.io/fetch/${url}`;
-        }
+        const proxyUrl = `http://localhost:8042/proxy?url=${encodeURIComponent(url)}`;
         return await fetch(proxyUrl, options);
       } catch (proxyErr) {
         const finalErr = new Error(`Both direct and proxy fetches failed. See detailed log.`);
@@ -342,14 +345,14 @@ const APIManager = {
   },
 
   async searchSerpAPI(query) {
-    const { serpApiKey, country, language } = { ...App.state.settings, country: App.state.country, language: App.state.language };
     const params = new URLSearchParams({
       engine: 'youtube',
       search_query: query,
-      api_key: App.state.settings.serpApiKey,
-      gl: App.state.country || 'us',
-      hl: App.state.language || 'en'
+      api_key: App.state.settings.serpApiKey
     });
+    if (App.state.country !== 'any') params.append('gl', App.state.country);
+    if (App.state.language !== 'any') params.append('hl', App.state.language);
+
     const url = `https://serpapi.com/search.json?${params}`;
     const res = await this.fetchWithProxy(url);
     if (!res.ok) {
@@ -378,7 +381,7 @@ const APIManager = {
   },
 
   async searchApify(query, token, actorId) {
-    const actor = actorId || 'apify/youtube-scraper';
+    const actor = actorId || 'streamers/youtube-scraper';
     const url = `https://api.apify.com/v2/acts/${encodeURIComponent(actor)}/run-sync-get-dataset-items?token=${token}&clean=true&timeout=60`;
     const body = {
       searchQuery: query,
@@ -386,6 +389,14 @@ const APIManager = {
       maxItems: Math.max(App.state.maxResults, 50),
       queries: [query]
     };
+    if (App.state.language !== 'any') {
+      body.language = App.state.language;
+      body.hl = App.state.language;
+    }
+    if (App.state.country !== 'any') {
+      body.countryCode = App.state.country;
+      body.gl = App.state.country;
+    }
     const res = await this.fetchWithProxy(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -735,7 +746,14 @@ const SettingsManager = {
     // Load plaintext (non-sensitive) settings
     try {
       const plain = JSON.parse(localStorage.getItem(this.STORAGE_PLAIN_KEY) || '{}');
-      App.state.settings.apifyActorId = plain.apifyActorId || 'apify/youtube-scraper';
+      App.state.settings.apifyActorId = plain.apifyActorId || 'streamers/youtube-scraper';
+      
+      // Auto-migrate the bad legacy default out of localStorage
+      if (App.state.settings.apifyActorId === 'apify/youtube-scraper') {
+        App.state.settings.apifyActorId = 'streamers/youtube-scraper';
+        plain.apifyActorId = 'streamers/youtube-scraper';
+        localStorage.setItem(this.STORAGE_PLAIN_KEY, JSON.stringify(plain));
+      }
     } catch {}
 
     // Sync UI defaults
@@ -755,7 +773,7 @@ const SettingsManager = {
 
     const serpKey   = $('serpapi-key-input').value.trim();
     const apifyTok  = $('apify-token-input').value.trim();
-    const actorId   = $('actor-id-input').value.trim() || 'apify/youtube-scraper';
+    const actorId   = $('actor-id-input').value.trim() || 'streamers/youtube-scraper';
 
     App.state.settings.serpApiKey  = serpKey;
     App.state.settings.apifyToken  = apifyTok;
@@ -908,13 +926,14 @@ const SettingsManager = {
   async testConnection(engine) {
     const resultEl = $(`${engine}-test-result`);
     resultEl.className = 'test-result';
-    resultEl.style.display = 'none';
+    resultEl.textContent = 'Testing...';
+    resultEl.style.display = 'block';
 
     if (engine === 'serpapi') {
       const key = $('serpapi-key-input').value.trim();
       if (!key) { resultEl.textContent = '✗ No API key entered.'; resultEl.className = 'test-result error'; return; }
       try {
-        const res = await fetch(`https://serpapi.com/account.json?api_key=${key}`);
+        const res = await APIManager.fetchWithProxy(`https://serpapi.com/account.json?api_key=${key}`);
         const data = await res.json();
         if (data.account_email) {
           resultEl.textContent = `✓ Valid! Account: ${data.account_email} (${data.searches_left ?? '?'} searches left)`;
@@ -928,7 +947,7 @@ const SettingsManager = {
       const tok = $('apify-token-input').value.trim();
       if (!tok) { resultEl.textContent = '✗ No token entered.'; resultEl.className = 'test-result error'; return; }
       try {
-        const res = await fetch(`https://api.apify.com/v2/users/me?token=${tok}`);
+        const res = await APIManager.fetchWithProxy(`https://api.apify.com/v2/users/me?token=${tok}`);
         const data = await res.json();
         if (data.data?.username) {
           resultEl.textContent = `✓ Valid! Apify user: ${data.data.username}`;
@@ -1103,7 +1122,22 @@ document.addEventListener('DOMContentLoaded', async () => {
   const ctry = $('country-select');
   if (ctry) ctry.addEventListener('change', () => { App.state.country = ctry.value; });
   const lang = $('language-select');
-  if (lang) lang.addEventListener('change', () => { App.state.language = lang.value; });
+  if (lang) lang.addEventListener('change', () => { 
+    App.state.language = lang.value; 
+    
+    // Auto-populate strict language filters
+    if (lang.value === 'en') {
+      const stopWords = ['el', 'la', 'los', 'las', 'de', 'guía', 'español', 'espanhol', 'português', 'br', 'pt'];
+      let added = false;
+      stopWords.forEach(w => {
+        if (!App.state.terms.negative.includes(w)) {
+          TagInputs.addTag('negative', w);
+          added = true;
+        }
+      });
+      if (added) Toast.show('Added foreign language strict filters to Negative tags', 'info');
+    }
+  });
 
   // Search button
   $('search-btn')?.addEventListener('click', () => APIManager.search());
@@ -1188,7 +1222,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('settings-reset-btn')?.addEventListener('click', () => {
     if (confirm('Reset all settings and clear encrypted keys? This cannot be undone.')) {
       CryptoManager.clearAll();
-      App.state.settings = { serpApiKey: '', apifyToken: '', apifyActorId: 'apify/youtube-scraper' };
+      App.state.settings = { serpApiKey: '', apifyToken: '', apifyActorId: 'streamers/youtube-scraper' };
       App.state.masterPassword = null;
       App.state.keysUnlocked = false;
       App.state.settingsHavePassword = false;
