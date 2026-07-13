@@ -333,14 +333,33 @@ const APIManager = {
     } catch (err) {
       directError = err;
       console.warn('Direct fetch failed (CORS?), trying proxy...', err);
+
+      let proxyRes;
       try {
         const proxyUrl = `http://localhost:8042/proxy?url=${encodeURIComponent(url)}`;
-        return await fetch(proxyUrl, options);
+        proxyRes = await fetch(proxyUrl, options);
       } catch (proxyErr) {
-        const finalErr = new Error(`Both direct and proxy fetches failed. See detailed log.`);
+        // Network-level failure → proxy server is likely not running
+        const finalErr = new Error(
+          'Could not reach the local proxy server (localhost:8042). ' +
+          'Make sure server.py is running: python3 server.py'
+        );
         finalErr.cause = { direct: directError.stack || directError.message, proxy: proxyErr.stack || proxyErr.message };
         throw finalErr;
       }
+
+      // Proxy connected but reported its own failure (not an upstream API error)
+      if (proxyRes.status === 502) {
+        const body = await proxyRes.json().catch(() => ({}));
+        throw new Error(`Proxy could not reach the API: ${body.error || 'upstream unreachable'}`);
+      }
+      if (proxyRes.status === 500) {
+        const body = await proxyRes.json().catch(() => ({}));
+        throw new Error(`Proxy internal error: ${body.error || 'unknown'}`);
+      }
+
+      // Any other status (including upstream 4xx/5xx) — let the caller handle it
+      return proxyRes;
     }
   },
 
@@ -403,8 +422,23 @@ const APIManager = {
       body: JSON.stringify(body)
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || `Apify HTTP ${res.status}`);
+      let errMsg = `Apify HTTP ${res.status}`;
+      try {
+        const errBody = await res.json();
+        // Apify can nest the message at different depths
+        errMsg = errBody?.error?.message
+          || errBody?.message
+          || (typeof errBody === 'string' ? errBody : errMsg);
+      } catch (_) { /* non-JSON body — keep default */ }
+
+      // Surface a clear, actionable message for the monthly limit case
+      if (/monthly usage hard limit/i.test(errMsg) || res.status === 402) {
+        throw new Error(
+          'Apify monthly usage limit reached. ' +
+          'Switch to SerpAPI in Settings, or upgrade your Apify plan at apify.com.'
+        );
+      }
+      throw new Error(errMsg);
     }
     const data = await res.json();
     const items = Array.isArray(data) ? data : (data.items || []);
