@@ -276,14 +276,17 @@ const APIManager = {
       }
     }
 
+    // Keep in-memory keys in sync with Settings inputs (test uses inputs; search used state only)
+    SettingsManager.syncKeysFromInputs();
+
     const engine = App.state.apiEngine;
     const { serpApiKey, apifyToken, apifyActorId } = App.state.settings;
 
     if (engine === 'serpapi' && !serpApiKey) {
-      Toast.show('SerpAPI key not configured. Go to Settings.', 'error'); return;
+      Toast.show('SerpAPI key not configured. Go to Settings, enter your key, and click Save Settings.', 'error'); return;
     }
     if (engine === 'apify' && !apifyToken) {
-      Toast.show('Apify token not configured. Go to Settings.', 'error'); return;
+      Toast.show('Apify token not configured. Go to Settings, enter your token, and click Save Settings.', 'error'); return;
     }
 
     LoadingOverlay.show('Searching YouTube…');
@@ -799,21 +802,43 @@ const SettingsManager = {
     }
   },
 
-  async save() {
+  /** Copy key fields from the Settings form into App.state (does not persist). */
+  syncKeysFromInputs() {
+    const serp = $('serpapi-key-input');
+    const apify = $('apify-token-input');
+    const actor = $('actor-id-input');
+    if (serp) {
+      const v = serp.value.trim();
+      if (v) App.state.settings.serpApiKey = v;
+    }
+    if (apify) {
+      const v = apify.value.trim();
+      if (v) App.state.settings.apifyToken = v;
+    }
+    if (actor) {
+      const v = actor.value.trim();
+      if (v) App.state.settings.apifyActorId = v;
+    }
+    this.updateKeyStatuses();
+  },
+
+  async save(options = {}) {
+    const silent = !!options.silent;
     if (!App.state.keysUnlocked && !App.state.masterPassword) {
-      Toast.show('Enter your master password first to save API keys.', 'warn');
-      return;
+      if (!silent) Toast.show('Enter your master password first to save API keys.', 'warn');
+      return false;
     }
 
-    const serpKey   = $('serpapi-key-input').value.trim();
-    const apifyTok  = $('apify-token-input').value.trim();
-    const actorId   = $('actor-id-input').value.trim() || 'streamers/youtube-scraper';
-
-    App.state.settings.serpApiKey  = serpKey;
-    App.state.settings.apifyToken  = apifyTok;
-    App.state.settings.apifyActorId = actorId;
+    this.syncKeysFromInputs();
+    const serpKey   = App.state.settings.serpApiKey || '';
+    const apifyTok  = App.state.settings.apifyToken || '';
+    const actorId   = App.state.settings.apifyActorId || 'streamers/youtube-scraper';
 
     const password = App.state.masterPassword;
+    if (!password) {
+      if (!silent) Toast.show('Master password missing. Unlock settings, then save.', 'warn');
+      return false;
+    }
 
     try {
       // Set password if not yet set
@@ -826,9 +851,12 @@ const SettingsManager = {
       App.state.keysUnlocked = true;
       App.state.settingsHavePassword = true;
       this.renderLockState();
-      Toast.show('Settings saved and encrypted.', 'success');
+      this.updateKeyStatuses();
+      if (!silent) Toast.show('Settings saved and encrypted.', 'success');
+      return true;
     } catch (err) {
-      Toast.show('Failed to save settings: ' + err.message, 'error');
+      if (!silent) Toast.show('Failed to save settings: ' + err.message, 'error');
+      return false;
     }
   },
 
@@ -970,7 +998,11 @@ const SettingsManager = {
         const res = await APIManager.fetchWithProxy(`https://serpapi.com/account.json?api_key=${key}`);
         const data = await res.json();
         if (data.account_email) {
-          resultEl.textContent = `✓ Valid! Account: ${data.account_email} (${data.searches_left ?? '?'} searches left)`;
+          // Sync + persist so Search uses the same key that just tested OK
+          App.state.settings.serpApiKey = key;
+          this.updateKeyStatuses();
+          const saved = await this.save({ silent: true });
+          resultEl.textContent = `✓ Valid! Account: ${data.account_email} (${data.searches_left ?? '?'} searches left)${saved ? ' — saved for search.' : ' — click Save Settings to keep it.'}`;
           resultEl.className = 'test-result success';
         } else {
           resultEl.textContent = '✗ Invalid key: ' + (data.error || 'unknown error');
@@ -984,7 +1016,10 @@ const SettingsManager = {
         const res = await APIManager.fetchWithProxy(`https://api.apify.com/v2/users/me?token=${tok}`);
         const data = await res.json();
         if (data.data?.username) {
-          resultEl.textContent = `✓ Valid! Apify user: ${data.data.username}`;
+          App.state.settings.apifyToken = tok;
+          this.updateKeyStatuses();
+          const saved = await this.save({ silent: true });
+          resultEl.textContent = `✓ Valid! Apify user: ${data.data.username}${saved ? ' — saved for search.' : ' — click Save Settings to keep it.'}`;
           resultEl.className = 'test-result success';
         } else {
           resultEl.textContent = '✗ Invalid token.';
