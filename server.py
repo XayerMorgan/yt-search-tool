@@ -6,6 +6,7 @@ import urllib.error
 import ssl
 import json
 import os
+import sys
 
 PORT = 8042
 
@@ -95,7 +96,18 @@ class ProxyHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_response(405)
             self.end_headers()
 
-with socketserver.TCPServer(('', PORT), ProxyHTTPRequestHandler) as httpd:
-    httpd.allow_reuse_address = True
+
+class ThreadingHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        error = sys.exception()
+        if isinstance(error, (BrokenPipeError, ConnectionAbortedError, ConnectionResetError)):
+            return
+        super().handle_error(request, client_address)
+
+
+with ThreadingHTTPServer(('', PORT), ProxyHTTPRequestHandler) as httpd:
     print(f'Serving at http://localhost:{PORT}  (CORS proxy enabled)')
     httpd.serve_forever()
