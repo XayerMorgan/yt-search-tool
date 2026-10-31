@@ -1,0 +1,27 @@
+# Environment variables and secrets
+.env
+.env.local
+*.key
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+env/
+.venv/
+dist/
+build/
+*.spec
+
+# Node / Electron
+node_modules/
+dist-electron/
+out/
+release/
+package-lock.json
+
+# OS files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,42 @@
+import sys
+import os
+import threading
+import time
+import server
+
+def start_server():
+    server.run_server(port=8042)
+
+def main():
+    # Start proxy and static server in background daemon thread
+    server_thread = threading.Thread(target=start_server, daemon=True)
+    server_thread.start()
+    
+    # Wait briefly for server to bind
+    time.sleep(0.5)
+
+    url = 'http://localhost:8042'
+    
+    # Try launching with native pywebview desktop window
+    try:
+        import webview
+        webview.create_window(
+            title='YouTube Advanced Search Pro',
+            url=url,
+            width=1280,
+            height=850,
+            min_size=(900, 600)
+        )
+        webview.start()
+    except Exception as e:
+        print(f"pywebview GUI error ({e}), falling back to default browser...")
+        import webbrowser
+        webbrowser.open(url)
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            pass
+
+if __name__ == '__main__':
+    main()

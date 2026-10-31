@@ -1,75 +1,85 @@
-# YouTube Advanced Search Tool
+# YouTube Advanced Search Pro
 
-A privacy-focused, locally hosted YouTube search utility that allows you to perform advanced boolean queries, manage search results, and build curated URL lists without ever sending your API keys to an external server.
+A privacy-focused, locally hosted YouTube search utility that allows you to perform advanced boolean queries, manage search results, and build curated URL lists without sending your API keys to any external third-party server.
+
+---
 
 ## Features
 - **Advanced Query Builder**: Construct complex search strings using AND, OR, XOR, and Negative terms.
-- **Dual API Support**: Search using either [SerpAPI](https://serpapi.com/) or [Apify](https://apify.com/).
-- **Privacy First**: All API keys are AES-256-GCM encrypted and stored exclusively in your browser's local storage.
+- **Dual Engine Support**: Search using either [SerpAPI](https://serpapi.com/) or [Apify](https://apify.com/).
+- **Privacy First & Local**: All queries and keys run locally on your machine.
+- **Zero Friction**: No master passwords required. Configure keys via the UI or a local `.env` file.
 - **Date Constraints**: Filter results by exact upload date ranges.
 - **List Management**: Curate, save, and export text lists of YouTube URLs.
+- **Standalone Desktop App**: Can be packaged into a native `.exe` (Windows) and `.app` (macOS).
 
 ---
 
-## Setup & Running the Application
+## Adding Your API Keys
 
-Because modern browsers block cross-origin (CORS) requests when running HTML files directly from your hard drive (`file:///`), you must run this tool using a lightweight local web server. 
+You only need **one** provider to get started:
 
-Fortunately, both macOS and Windows come with tools to do this easily.
+### Option 1: Via the Settings UI
+1. Start the app (e.g. run `start.bat` or `python server.py`).
+2. Go to the **Settings** tab.
+3. Paste your **SerpAPI Key** or **Apify Token**.
+4. Click **Test Connection**, then **Save Settings**.
+*(Keys are stored in your browser's local storage and synced with your local `.env` file).*
 
-### Option 1: macOS / Linux (using Python)
-
-macOS comes with Python pre-installed. You can start a local server with a single command.
-
-1. Open the **Terminal** app.
-2. Navigate to the directory where you saved this project:
-   ```bash
-   cd /path/to/yt-search-tool
-   ```
-3. Run the following command to start a local server:
-   ```bash
-   python3 -m http.server 8000
-   ```
-4. Open your web browser and go to: [http://localhost:8000](http://localhost:8000)
-
-### Option 2: Windows (using Python)
-
-If you have Python installed on Windows, the process is identical.
-
-1. Open **Command Prompt** or **PowerShell**.
-2. Navigate to the directory:
-   ```cmd
-   cd C:\path\to\yt-search-tool
-   ```
-3. Start the server:
-   ```cmd
-   python -m http.server 8000
-   ```
-4. Open your web browser and go to: [http://localhost:8000](http://localhost:8000)
-
-*(If you don't have Python installed on Windows, you can download it from [python.org](https://www.python.org/downloads/) or simply use the VS Code extension mentioned below).*
-
-### Option 3: Using Visual Studio Code (Windows & Mac)
-
-If you use VS Code as your code editor, this is the easiest method.
-
-1. Open the `yt-search-tool` folder in VS Code.
-2. Go to the Extensions tab and install **Live Server** (by Ritwick Dey).
-3. Open `index.html` and click the **"Go Live"** button at the very bottom right of the VS Code window.
-4. Your browser will automatically open the app on a local server.
+### Option 2: Via Local `.env` File
+Create a `.env` file in the project directory (or copy from `.env.example`):
+```ini
+SERPAPI_API_KEY=your_serpapi_key_here
+APIFY_API_TOKEN=your_apify_token_here
+APIFY_ACTOR_ID=streamers/youtube-scraper
+```
+The server will automatically load these keys on startup.
 
 ---
 
-## FAQ
+## Running Locally (Browser Mode)
 
-**Q: Why does my search fail with a "Failed to fetch" error?**
-A: This happens if you double-click the `index.html` file and run it directly (`file:///...`). To fix this, follow the instructions above to run the app through a local web server like `localhost:8000`.
+### Windows
+Double-click `start.bat` or run:
+```cmd
+python server.py
+```
+Then open `http://localhost:8042` in your browser.
 
-**Q: Why are my API keys disabled (blacked out) in the Settings tab?**
-A: To protect your API keys, the app requires you to set a Master Password. Click anywhere in the API section or click the "Set Master Password" button in the top right to create one. Once set, your keys will unlock and you can enter them.
+### macOS / Linux
+```bash
+python3 server.py
+```
+Then open `http://localhost:8042` in your browser.
 
-**Q: Do I need both a SerpAPI and an Apify key?**
-A: No, you only need one! You can toggle between them in the Search Options bar. SerpAPI is faster for general queries, while Apify's YouTube Scraper is powerful for deep data extraction.
+---
 
-**Q: Is my Master Password recoverable?**
-A: No. Because your keys are encrypted locally on your machine, there is no server or database to reset your password. If you forget it, you will need to click "Reset All" in the Settings tab, which will erase your stored keys, and you will need to re-enter them with a new password.
+## Standalone Desktop App (Executable)
+
+You can run and build this tool as a standalone native desktop window (no separate browser tab needed).
+
+### Quick Run
+```bash
+python desktop.py
+```
+
+### Building the Standalone Executable
+
+#### On Windows:
+Double-click `build_windows.bat` or run:
+```cmd
+pip install -r requirements.txt
+python -m PyInstaller --noconsole --onefile --clean --exclude-module cryptography --name "YT-Search-Pro" --add-data "index.html;." --add-data "style.css;." --add-data "app.js;." --add-data "crypto.js;." desktop.py
+```
+Output: `dist\YT-Search-Pro.exe`
+
+#### On macOS:
+Run `build_mac.sh`:
+```bash
+chmod +x build_mac.sh
+./build_mac.sh
+```
+Output: `dist/YT-Search-Pro.app` (and `dist/YT-Search-Pro-macOS.zip`)
+
+#### Cross-Platform GitHub Actions
+This repository includes `.github/workflows/build.yml`. When you push to GitHub or trigger the workflow, GitHub's cloud runners build both the Windows `.exe` and macOS `.app` automatically!

@@ -303,26 +303,12 @@
       <div class="panel-header">
         <div>
           <h1 class="panel-title">Settings &amp; <span>API Keys</span></h1>
-          <p class="panel-subtitle">Your API keys are encrypted with AES-256-GCM using your master password.</p>
+          <p class="panel-subtitle">Configure your API keys below or in your local .env file. Stored locally on your machine.</p>
         </div>
-        <div class="panel-actions">
-          <button class="btn btn-ghost" id="settings-unlock-btn">
-            <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>Unlock
-          </button>
-          <button class="btn btn-rose" id="settings-lock-btn" style="display:none">
-            <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0"/></svg>Lock
-          </button>
-        </div>
-      </div>
-
-      <!-- Lock banner -->
-      <div id="settings-lock-banner" class="settings-lock-banner locked">
-        <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0"/></svg>
-        <span class="banner-msg">No master password set. <strong>Click Unlock to get started.</strong></span>
       </div>
 
       <!-- Keys section -->
-      <div id="settings-keys-section" style="opacity:0.45">
+      <div id="settings-keys-section">
 
         <!-- SerpAPI -->
         <div class="settings-section">
@@ -391,8 +377,8 @@
 
         <!-- Save button -->
         <div style="display:flex;gap:12px;align-items:center;margin-top:8px">
-          <button class="btn btn-primary" id="settings-save-btn" disabled>
-            <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>Save &amp; Encrypt
+          <button class="btn btn-primary" id="settings-save-btn">
+            <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>Save Settings
           </button>
           <button class="btn btn-ghost" id="settings-reset-btn">
             <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 102.13-9.36L1 10"/></svg>Reset All
@@ -403,19 +389,15 @@
 
       <!-- Security Note -->
       <div class="glass-card" style="margin-top:28px">
-        <div class="section-label">Security Notes</div>
+        <div class="section-label">Privacy &amp; Security</div>
         <ul style="list-style:none;display:flex;flex-direction:column;gap:8px;margin-top:8px">
           <li style="font-size:0.8rem;color:var(--text-secondary);display:flex;gap:8px;align-items:flex-start">
             <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:var(--green);fill:none;flex-shrink:0;margin-top:2px"><polyline points="20 6 9 17 4 12"/></svg>
-            Keys are encrypted with <strong>AES-256-GCM</strong> + PBKDF2 (120,000 iterations) using your master password.
+            Keys are stored <strong>locally in your browser or .env file</strong> — never uploaded to external servers.
           </li>
           <li style="font-size:0.8rem;color:var(--text-secondary);display:flex;gap:8px;align-items:flex-start">
             <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:var(--green);fill:none;flex-shrink:0;margin-top:2px"><polyline points="20 6 9 17 4 12"/></svg>
-            Keys are stored <strong>only in your browser's localStorage</strong> — never sent to any external server.
-          </li>
-          <li style="font-size:0.8rem;color:var(--text-secondary);display:flex;gap:8px;align-items:flex-start">
-            <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:var(--orange);fill:none;flex-shrink:0;margin-top:2px"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            API calls go <strong>directly from your browser</strong> to SerpAPI / Apify. Your key is visible in network traffic from your machine.
+            Zero telemetry, zero tracking. All queries run locally through your machine.
           </li>
         </ul>
       </div>
@@ -456,39 +438,6 @@
   </div>
 </div>
 
-<!-- ── Modal: Master Password ── -->
-<div id="modal-password" class="modal-overlay">
-  <div class="modal-box" style="max-width:420px">
-    <div class="modal-header">
-      <h2 class="modal-title" id="pw-modal-title">Unlock API Keys</h2>
-    </div>
-    <p id="pw-modal-desc" style="font-size:0.83rem;color:var(--text-muted);margin-bottom:20px;line-height:1.6">
-      Enter your master password to unlock your API keys.
-    </p>
-    <div style="display:flex;flex-direction:column;gap:14px">
-      <div class="form-group">
-        <label class="form-label" for="pw-input">Master Password</label>
-        <div class="input-group">
-          <input type="password" class="form-input" id="pw-input" placeholder="Enter password…" autocomplete="current-password">
-          <span class="input-suffix" id="pw-eye-btn">
-            <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-          </span>
-        </div>
-      </div>
-      <div class="form-group" id="pw-confirm-row" style="display:none">
-        <label class="form-label" for="pw-confirm-input">Confirm Password</label>
-        <input type="password" class="form-input" id="pw-confirm-input" placeholder="Repeat password…" autocomplete="new-password">
-      </div>
-      <p id="pw-error" style="font-size:0.78rem;color:var(--rose);min-height:1.2em"></p>
-    </div>
-    <div class="modal-footer">
-      <button class="btn btn-ghost" onclick="ModalManager.close('modal-password')">Cancel</button>
-      <button class="btn btn-primary" id="pw-submit-btn">
-        <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg><span id="pw-action-btn-text">Unlock</span>
-      </button>
-    </div>
-  </div>
-</div>
 
 <!-- ── Modal: Help & FAQ ── -->
 <div id="modal-help" class="modal-overlay">

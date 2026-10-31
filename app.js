@@ -22,7 +22,7 @@ const App = {
     lists: {},
     settings: { serpApiKey: '', apifyToken: '', apifyActorId: 'streamers/youtube-scraper' },
     masterPassword: null,
-    keysUnlocked: false,
+    keysUnlocked: true,
     settingsHavePassword: false,
   }
 };
@@ -775,17 +775,18 @@ const ListsManager = {
 
 // ── Settings Manager ───────────────────────────────────
 const SettingsManager = {
-  STORAGE_KEYS_KEY: 'yt_enc_keys',
+  STORAGE_KEYS_KEY: 'yt_keys',
   STORAGE_PLAIN_KEY: 'yt_plain_settings',
 
   async init() {
-    App.state.settingsHavePassword = CryptoManager.hasPassword();
-    // Load plaintext (non-sensitive) settings
+    App.state.keysUnlocked = true;
+    App.state.settingsHavePassword = false;
+
+    // Load plaintext non-sensitive settings
     try {
       const plain = JSON.parse(localStorage.getItem(this.STORAGE_PLAIN_KEY) || '{}');
       App.state.settings.apifyActorId = plain.apifyActorId || 'streamers/youtube-scraper';
       
-      // Auto-migrate the bad legacy default out of localStorage
       if (App.state.settings.apifyActorId === 'apify/youtube-scraper') {
         App.state.settings.apifyActorId = 'streamers/youtube-scraper';
         plain.apifyActorId = 'streamers/youtube-scraper';
@@ -793,66 +794,72 @@ const SettingsManager = {
       }
     } catch {}
 
-    // Sync UI defaults
-    if ($('actor-id-input')) $('actor-id-input').value = App.state.settings.apifyActorId;
+    // Load locally saved keys from localStorage
+    try {
+      const saved = JSON.parse(localStorage.getItem(this.STORAGE_KEYS_KEY) || '{}');
+      if (saved.serpApiKey) App.state.settings.serpApiKey = saved.serpApiKey;
+      if (saved.apifyToken) App.state.settings.apifyToken = saved.apifyToken;
+    } catch {}
 
-    // If password exists, prompt unlock at startup
-    if (App.state.settingsHavePassword && localStorage.getItem(this.STORAGE_KEYS_KEY)) {
-      setTimeout(() => PasswordModal.show('unlock'), 400);
+    // Also check server .env via /api/config
+    try {
+      const res = await fetch('/api/config');
+      if (res.ok) {
+        const cfg = await res.json();
+        if (cfg.serpApiKey && !App.state.settings.serpApiKey) {
+          App.state.settings.serpApiKey = cfg.serpApiKey;
+        }
+        if (cfg.apifyToken && !App.state.settings.apifyToken) {
+          App.state.settings.apifyToken = cfg.apifyToken;
+        }
+        if (cfg.apifyActorId) {
+          App.state.settings.apifyActorId = cfg.apifyActorId;
+        }
+      }
+    } catch (e) {
+      console.warn('Local config server not reachable for .env loading', e);
     }
+
+    if ($('actor-id-input')) $('actor-id-input').value = App.state.settings.apifyActorId;
+    this.populateKeyFields();
+    this.renderLockState();
   },
 
-  /** Copy key fields from the Settings form into App.state (does not persist). */
+  /** Copy key fields from the Settings form into App.state */
   syncKeysFromInputs() {
     const serp = $('serpapi-key-input');
     const apify = $('apify-token-input');
     const actor = $('actor-id-input');
-    if (serp) {
-      const v = serp.value.trim();
-      if (v) App.state.settings.serpApiKey = v;
-    }
-    if (apify) {
-      const v = apify.value.trim();
-      if (v) App.state.settings.apifyToken = v;
-    }
-    if (actor) {
-      const v = actor.value.trim();
-      if (v) App.state.settings.apifyActorId = v;
-    }
+    if (serp) App.state.settings.serpApiKey = serp.value.trim();
+    if (apify) App.state.settings.apifyToken = apify.value.trim();
+    if (actor) App.state.settings.apifyActorId = actor.value.trim();
     this.updateKeyStatuses();
   },
 
   async save(options = {}) {
     const silent = !!options.silent;
-    if (!App.state.keysUnlocked && !App.state.masterPassword) {
-      if (!silent) Toast.show('Enter your master password first to save API keys.', 'warn');
-      return false;
-    }
-
     this.syncKeysFromInputs();
     const serpKey   = App.state.settings.serpApiKey || '';
     const apifyTok  = App.state.settings.apifyToken || '';
     const actorId   = App.state.settings.apifyActorId || 'streamers/youtube-scraper';
 
-    const password = App.state.masterPassword;
-    if (!password) {
-      if (!silent) Toast.show('Master password missing. Unlock settings, then save.', 'warn');
-      return false;
-    }
-
     try {
-      // Set password if not yet set
-      if (!CryptoManager.hasPassword()) {
-        await CryptoManager.setMasterPassword(password);
-      }
-      const encData = await CryptoManager.encrypt(password, JSON.stringify({ serpApiKey: serpKey, apifyToken: apifyTok }));
-      localStorage.setItem(this.STORAGE_KEYS_KEY, encData);
+      localStorage.setItem(this.STORAGE_KEYS_KEY, JSON.stringify({ serpApiKey: serpKey, apifyToken: apifyTok }));
       localStorage.setItem(this.STORAGE_PLAIN_KEY, JSON.stringify({ apifyActorId: actorId }));
-      App.state.keysUnlocked = true;
-      App.state.settingsHavePassword = true;
-      this.renderLockState();
+
+      // Also persist directly to .env through our local server
+      try {
+        await fetch('/api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ serpApiKey: serpKey, apifyToken: apifyTok, apifyActorId: actorId })
+        });
+      } catch (netErr) {
+        console.warn('Could not sync to local .env file', netErr);
+      }
+
       this.updateKeyStatuses();
-      if (!silent) Toast.show('Settings saved and encrypted.', 'success');
+      if (!silent) Toast.show('Settings saved locally.', 'success');
       return true;
     } catch (err) {
       if (!silent) Toast.show('Failed to save settings: ' + err.message, 'error');
@@ -860,48 +867,11 @@ const SettingsManager = {
     }
   },
 
-  async unlock(password) {
-    const encData = localStorage.getItem(this.STORAGE_KEYS_KEY);
-    if (!encData) {
-      // No keys stored yet; just set the password and unlock
-      App.state.masterPassword = password;
-      App.state.keysUnlocked = true;
-      this.renderLockState();
-      Toast.show('Password set. Enter your API keys and save.', 'info');
-      Nav.go('settings');
-      return true;
-    }
-    try {
-      const verified = await CryptoManager.verifyPassword(password);
-      if (!verified) return false;
-      const plain = await CryptoManager.decrypt(password, encData);
-      const keys  = JSON.parse(plain);
-      App.state.settings.serpApiKey = keys.serpApiKey || '';
-      App.state.settings.apifyToken = keys.apifyToken || '';
-      App.state.masterPassword = password;
-      App.state.keysUnlocked  = true;
-      this.populateKeyFields();
-      this.renderLockState();
-      Toast.show('API keys unlocked.', 'success');
-      return true;
-    } catch { return false; }
-  },
-
-  lock() {
-    App.state.masterPassword = null;
-    App.state.keysUnlocked   = false;
-    App.state.settings.serpApiKey = '';
-    App.state.settings.apifyToken = '';
-    this.clearKeyFields();
-    this.renderLockState();
-    Toast.show('Settings locked.', 'info');
-  },
-
   populateKeyFields() {
     const s = $('serpapi-key-input');
     const a = $('apify-token-input');
-    if (s) s.value = App.state.settings.serpApiKey;
-    if (a) a.value = App.state.settings.apifyToken;
+    if (s && App.state.settings.serpApiKey) s.value = App.state.settings.serpApiKey;
+    if (a && App.state.settings.apifyToken) a.value = App.state.settings.apifyToken;
     this.updateKeyStatuses();
   },
 
@@ -929,52 +899,14 @@ const SettingsManager = {
   },
 
   renderLockState() {
-    const banner = $('settings-lock-banner');
-    const lockBtn = $('settings-lock-btn');
-    const unlockBtn = $('settings-unlock-btn');
-    const saveBtn = $('settings-save-btn');
     const keysSection = $('settings-keys-section');
-
-    const unlocked = App.state.keysUnlocked;
-    if (banner) {
-      banner.className = `settings-lock-banner ${unlocked ? 'unlocked' : 'locked'}`;
-      if (!unlocked) banner.style.cursor = 'pointer';
-      else banner.style.cursor = 'default';
-      
-      banner.innerHTML = unlocked
-        ? `<svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg><span class="banner-msg">API keys are <strong>unlocked</strong> and accessible in memory.</span>`
-        : `<svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0"/></svg><span class="banner-msg">${CryptoManager.hasPassword() ? 'API keys are <strong>locked</strong>. Click here to unlock.' : 'No master password set. <strong>Click anywhere here to set one and unlock.</strong>'}</span>`;
-    }
-
-    if (lockBtn) lockBtn.style.display = unlocked ? 'inline-flex' : 'none';
-    if (unlockBtn) {
-      unlockBtn.style.display = unlocked ? 'none' : 'inline-flex';
-      if (!CryptoManager.hasPassword()) {
-        unlockBtn.innerHTML = '<svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>Set Master Password';
-        unlockBtn.classList.add('btn-primary');
-        unlockBtn.classList.remove('btn-ghost');
-      } else {
-        unlockBtn.innerHTML = '<svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>Unlock';
-        unlockBtn.classList.remove('btn-primary');
-        unlockBtn.classList.add('btn-ghost');
-      }
-    }
-    
-    if (saveBtn) saveBtn.disabled = !unlocked;
-
     if (keysSection) {
-      keysSection.style.opacity = unlocked ? '1' : '0.45';
-      
-      if (!unlocked) {
-        keysSection.style.cursor = 'pointer';
-        keysSection.onclick = (e) => {
-          if (!App.state.keysUnlocked) PasswordModal.show(CryptoManager.hasPassword() ? 'unlock' : 'set');
-        };
-      } else {
-        keysSection.style.cursor = 'default';
-        keysSection.onclick = null;
-      }
+      keysSection.style.opacity = '1';
+      keysSection.style.cursor = 'default';
+      keysSection.onclick = null;
     }
+    const saveBtn = $('settings-save-btn');
+    if (saveBtn) saveBtn.disabled = false;
   },
 
   disableInputs(disabled) {
@@ -1030,49 +962,6 @@ const SettingsManager = {
   }
 };
 
-// ── Password Modal ─────────────────────────────────────
-const PasswordModal = {
-  mode: 'unlock', // 'unlock' | 'set'
-
-  show(mode) {
-    this.mode = mode;
-    $('pw-modal-title').textContent = mode === 'set' ? 'Set Master Password' : 'Unlock API Keys';
-    $('pw-modal-desc').textContent  = mode === 'set'
-      ? 'Create a master password to encrypt your API keys. You will need this every time you open the app.'
-      : 'Enter your master password to unlock your API keys.';
-    $('pw-confirm-row').style.display = mode === 'set' ? 'flex' : 'none';
-    $('pw-input').value = '';
-    $('pw-confirm-input').value = '';
-    $('pw-error').textContent = '';
-    ModalManager.open('modal-password');
-    setTimeout(() => $('pw-input').focus(), 100);
-  },
-
-  async submit() {
-    const pw  = $('pw-input').value;
-    const pw2 = $('pw-confirm-input').value;
-    const err = $('pw-error');
-
-    if (!pw) { err.textContent = 'Password cannot be empty.'; return; }
-
-    if (this.mode === 'set') {
-      if (pw !== pw2) { err.textContent = 'Passwords do not match.'; return; }
-      if (pw.length < 8) { err.textContent = 'Password must be at least 8 characters.'; return; }
-      App.state.masterPassword = pw;
-      App.state.keysUnlocked = true;
-      await CryptoManager.setMasterPassword(pw);
-      App.state.settingsHavePassword = true;
-      SettingsManager.renderLockState();
-      ModalManager.close('modal-password');
-      Toast.show('Master password set. Enter your API keys and save.', 'success');
-      Nav.go('settings');
-    } else {
-      const ok = await SettingsManager.unlock(pw);
-      if (!ok) { err.textContent = 'Incorrect password. Please try again.'; return; }
-      ModalManager.close('modal-password');
-    }
-  }
-};
 
 // ── Modal Manager ──────────────────────────────────────
 const ModalManager = {
@@ -1240,12 +1129,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('modal-urls-close')?.addEventListener('click', () => ModalManager.close('modal-urls'));
   $('modal-urls')?.addEventListener('click', e => { if (e.target === $('modal-urls')) ModalManager.close('modal-urls'); });
 
-  // Password modal
-  $('pw-submit-btn')?.addEventListener('click', () => PasswordModal.submit());
-  $('pw-input')?.addEventListener('keydown', e => { if (e.key === 'Enter') PasswordModal.submit(); });
-  $('pw-confirm-input')?.addEventListener('keydown', e => { if (e.key === 'Enter') PasswordModal.submit(); });
-  $('modal-password')?.addEventListener('click', e => { if (e.target === $('modal-password')) ModalManager.close('modal-password'); });
-
   // Save list modal
   $('save-list-select')?.addEventListener('change', e => {
     $('new-list-name-row').style.display = e.target.value === '' ? 'flex' : 'none';
@@ -1276,28 +1159,22 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Settings buttons
   $('settings-save-btn')?.addEventListener('click', () => SettingsManager.save());
-  $('settings-lock-btn')?.addEventListener('click', () => {
-    if (confirm('Lock settings? Your API keys will be cleared from memory.')) SettingsManager.lock();
-  });
-  $('settings-unlock-btn')?.addEventListener('click', () => {
-    if (CryptoManager.hasPassword()) PasswordModal.show('unlock');
-    else PasswordModal.show('set');
-  });
-  $('settings-lock-banner')?.addEventListener('click', () => {
-    if (!App.state.keysUnlocked) {
-      PasswordModal.show(CryptoManager.hasPassword() ? 'unlock' : 'set');
-    }
-  });
-  $('settings-reset-btn')?.addEventListener('click', () => {
-    if (confirm('Reset all settings and clear encrypted keys? This cannot be undone.')) {
-      CryptoManager.clearAll();
-      App.state.settings = { serpApiKey: '', apifyToken: '', apifyActorId: 'streamers/youtube-scraper' };
-      App.state.masterPassword = null;
-      App.state.keysUnlocked = false;
-      App.state.settingsHavePassword = false;
+  $('settings-reset-btn')?.addEventListener('click', async () => {
+    if (confirm('Clear configured API keys?')) {
+      localStorage.removeItem('yt_keys');
+      localStorage.removeItem('yt_plain_settings');
+      App.state.settings.serpApiKey = '';
+      App.state.settings.apifyToken = '';
       SettingsManager.clearKeyFields();
-      SettingsManager.renderLockState();
-      Toast.show('Settings reset.', 'info');
+      SettingsManager.updateKeyStatuses();
+      try {
+        await fetch('/api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ serpApiKey: '', apifyToken: '', apifyActorId: 'streamers/youtube-scraper' })
+        });
+      } catch {}
+      Toast.show('Settings cleared.', 'info');
     }
   });
   $('serpapi-test-btn')?.addEventListener('click', () => SettingsManager.testConnection('serpapi'));
