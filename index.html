@@ -1,521 +1,843 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>YT Search Pro — Advanced YouTube Search Tool</title>
-  <meta name="description" content="Advanced YouTube search with OR, AND, XAND, XOR, and negative boolean operators. Curate results, save URL lists, and securely manage your API keys.">
+  <meta name="description" content="Advanced YouTube search with OR, AND, XAND, XOR, and negative boolean operators. Curate results, preview videos, and manage saved URL lists locally.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<a href="#main-content" class="skip-link">Skip to main content</a>
+
 <div id="app">
 
-  <!-- ── Sidebar ── -->
-  <nav id="sidebar">
-    <a class="sidebar-logo" href="#" onclick="return false;">
-      <div class="logo-icon">
-        <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+  <!-- ── Sidebar Navigation ── -->
+  <nav id="sidebar" aria-label="Primary navigation">
+    <div class="sidebar-logo">
+      <div class="logo-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
       </div>
       <div class="logo-text">
         <span class="logo-name">YT Search Pro</span>
-        <span class="logo-sub">Advanced YouTube Search</span>
+        <span class="logo-sub">Boolean YouTube Studio</span>
       </div>
-    </a>
+    </div>
 
-    <ul class="nav-menu">
-      <li class="nav-item active" data-panel="search" id="nav-search">
-        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-        <span class="nav-label">Search</span>
+    <ul class="nav-menu" role="list">
+      <li>
+        <button type="button" class="nav-item active" data-panel="search" id="nav-search" aria-current="page" title="Search Builder (1)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+          <span class="nav-label">Search</span>
+        </button>
       </li>
-      <li class="nav-item" data-panel="results" id="nav-results">
-        <svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-        <span class="nav-label">Results</span>
-        <span class="nav-badge" id="nav-badge-results">0</span>
+      <li>
+        <button type="button" class="nav-item" data-panel="results" id="nav-results" title="Search Results (2)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+          <span class="nav-label">Results</span>
+          <span class="nav-badge" id="nav-badge-results" aria-label="Kept results count">0</span>
+        </button>
       </li>
-      <li class="nav-item" data-panel="lists" id="nav-lists">
-        <svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z"/></svg>
-        <span class="nav-label">Saved Lists</span>
+      <li>
+        <button type="button" class="nav-item" data-panel="lists" id="nav-lists" title="Saved Lists (3)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z"/></svg>
+          <span class="nav-label">Saved Lists</span>
+          <span class="nav-badge neutral" id="nav-badge-lists" aria-label="Saved lists count">0</span>
+        </button>
       </li>
-      <div class="nav-divider"></div>
-      <li class="nav-item" data-panel="settings" id="nav-settings">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
-        <span class="nav-label">Settings</span>
+      <li class="nav-divider" role="separator" aria-hidden="true"></li>
+      <li>
+        <button type="button" class="nav-item" data-panel="settings" id="nav-settings" title="Settings & API Keys (4)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+          <span class="nav-label">Settings</span>
+        </button>
       </li>
-      <div class="nav-divider"></div>
-      <li class="nav-item" id="nav-help">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        <span class="nav-label">Help &amp; FAQ</span>
+      <li>
+        <button type="button" class="nav-item" id="nav-help" title="Help, Operators & Shortcuts (?)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span class="nav-label">Help</span>
+        </button>
       </li>
     </ul>
 
     <div class="sidebar-footer">
-      <svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0"/></svg>
-      <span class="lock-status locked" id="footer-lock-status">Keys locked</span>
+      <button type="button" class="status-pill" id="footer-engine-status" title="Open API Settings">
+        <span class="status-dot unset" id="footer-status-dot" aria-hidden="true"></span>
+        <span class="status-label" id="footer-status-text">Checking keys…</span>
+      </button>
+      <button type="button" class="btn-icon theme-toggle-btn" id="theme-toggle-btn" aria-label="Switch to light theme" title="Toggle Light / Dark theme">
+        <svg id="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg id="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true" style="display:none"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
     </div>
   </nav>
 
   <!-- ── Main Content ── -->
-  <main id="main-content">
+  <main id="main-content" tabindex="-1">
 
     <!-- ════════════════════════════════════
          PANEL: Search
     ════════════════════════════════════ -->
-    <div id="panel-search" class="panel active">
-      <div class="panel-header">
-        <div>
-          <h1 class="panel-title">Advanced <span>YouTube</span> Search</h1>
-          <p class="panel-subtitle">Build powerful boolean queries with OR, AND, XAND, XOR, and Negative operators.</p>
+    <section id="panel-search" class="panel active" aria-labelledby="search-panel-heading">
+      <div class="panel-inner">
+        <div class="panel-header">
+          <div>
+            <h1 class="panel-title" id="search-panel-heading">Advanced <span>YouTube</span> Search</h1>
+            <p class="panel-subtitle">Combine native YouTube boolean syntax with strict local post-filters.</p>
+          </div>
+          <div class="panel-actions">
+            <button type="button" class="btn btn-ghost" id="clear-all-btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 102.13-9.36L1 10"/></svg>
+              Clear All
+            </button>
+          </div>
         </div>
-        <div class="panel-actions">
-          <button class="btn btn-ghost" onclick="TagInputs.clearAll()">
-            <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 102.13-9.36L1 10"/></svg>Clear All
+
+        <!-- Inline API Readiness Callout (shown when active engine has no key) -->
+        <div id="api-key-warning" class="callout callout-warn" role="status" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <div class="callout-body">
+            <strong id="api-key-warning-title">API key required</strong>
+            <span id="api-key-warning-msg">Configure your SerpAPI key or switch to Apify before running a search.</span>
+          </div>
+          <button type="button" class="btn btn-sm btn-ghost" id="goto-settings-btn">Configure in Settings →</button>
+        </div>
+
+        <!-- Hero Base Query -->
+        <div class="search-hero-card">
+          <div class="form-group">
+            <div class="label-row">
+              <label class="form-label hero-label" for="base-query-input">Base Search Query</label>
+              <span class="shortcut-hint">Press <kbd>Enter</kbd> to search</span>
+            </div>
+            <div class="hero-input-wrap">
+              <svg class="hero-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+              <input type="text" class="form-input hero-input" id="base-query-input" placeholder="e.g. local LLM coding workflow" autocomplete="off">
+              <button type="button" class="input-clear-btn" id="base-query-clear" aria-label="Clear base query" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Quick Starter Examples & Recent Searches -->
+          <div class="quick-bar" id="starter-examples-bar">
+            <span class="quick-bar-label">Try an example:</span>
+            <button type="button" class="quick-chip" data-preset="ai-tools">AI coding tools</button>
+            <button type="button" class="quick-chip" data-preset="tutorials">Python frameworks (XOR)</button>
+            <button type="button" class="quick-chip" data-preset="reviews">Camera reviews (no sponsored)</button>
+          </div>
+          <div class="quick-bar" id="recent-searches-bar" hidden>
+            <span class="quick-bar-label">Recent:</span>
+            <div class="recent-chips-list" id="recent-chips-list"></div>
+            <button type="button" class="link-btn" id="clear-history-btn">Clear</button>
+          </div>
+        </div>
+
+        <!-- Group 1: Query Operators -->
+        <div class="operator-group">
+          <div class="group-heading">
+            <span class="section-label">YouTube Query Operators</span>
+            <span class="group-note">Sent directly to YouTube search</span>
+          </div>
+
+          <div class="operators-grid">
+            <!-- OR -->
+            <div class="operator-section">
+              <div class="operator-header">
+                <label class="op-label-wrap" for="tag-input-or">
+                  <span class="op-badge op-or">OR</span>
+                  <span class="op-desc">Match ANY of these terms</span>
+                </label>
+                <button type="button" class="op-clear-btn" data-clear-op="or" hidden>Clear</button>
+              </div>
+              <div class="tag-input-wrapper op-or" id="or-wrapper">
+                <input type="text" id="tag-input-or" placeholder="Type term, press Enter or comma…" autocomplete="off">
+                <button type="button" class="tag-add-btn" data-op="or" aria-label="Add OR term" title="Add term">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- AND -->
+            <div class="operator-section">
+              <div class="operator-header">
+                <label class="op-label-wrap" for="tag-input-and">
+                  <span class="op-badge op-and">AND</span>
+                  <span class="op-desc">Require ALL terms in YouTube query</span>
+                </label>
+                <button type="button" class="op-clear-btn" data-clear-op="and" hidden>Clear</button>
+              </div>
+              <div class="tag-input-wrapper op-and" id="and-wrapper">
+                <input type="text" id="tag-input-and" placeholder="Type term, press Enter or comma…" autocomplete="off">
+                <button type="button" class="tag-add-btn" data-op="and" aria-label="Add AND term" title="Add term">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- NOT — full width -->
+            <div class="operator-section full-width">
+              <div class="operator-header">
+                <label class="op-label-wrap" for="tag-input-negative">
+                  <span class="op-badge op-neg">NOT</span>
+                  <span class="op-desc">Exclude results containing these terms (query + local filter)</span>
+                </label>
+                <div class="op-header-right">
+                  <button type="button" class="helper-chip" id="add-non-english-btn" hidden title="Add common Spanish/Portuguese words to NOT">
+                    + Exclude non-English terms
+                  </button>
+                  <button type="button" class="op-clear-btn" data-clear-op="negative" hidden>Clear</button>
+                </div>
+              </div>
+              <div class="tag-input-wrapper op-neg" id="negative-wrapper">
+                <input type="text" id="tag-input-negative" placeholder="Add term to exclude, press Enter or comma…" autocomplete="off">
+                <button type="button" class="tag-add-btn" data-op="negative" aria-label="Add NOT term" title="Add term">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Group 2: Strict Local Post-Filters -->
+        <div class="operator-group">
+          <div class="group-heading">
+            <span class="section-label">Strict Client-Side Filters</span>
+            <span class="group-note">Verified locally against video title, channel &amp; description</span>
+          </div>
+
+          <div class="operators-grid">
+            <!-- XAND -->
+            <div class="operator-section">
+              <div class="operator-header">
+                <label class="op-label-wrap" for="tag-input-xand">
+                  <span class="op-badge op-xand">XAND</span>
+                  <span class="op-desc">Strict AND — every term must match exact word</span>
+                </label>
+                <button type="button" class="op-clear-btn" data-clear-op="xand" hidden>Clear</button>
+              </div>
+              <div class="tag-input-wrapper op-xand" id="xand-wrapper">
+                <input type="text" id="tag-input-xand" placeholder="Type term, press Enter or comma…" autocomplete="off">
+                <button type="button" class="tag-add-btn" data-op="xand" aria-label="Add XAND term" title="Add term">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- XOR -->
+            <div class="operator-section">
+              <div class="operator-header">
+                <label class="op-label-wrap" for="tag-input-xor">
+                  <span class="op-badge op-xor">XOR</span>
+                  <span class="op-desc">Exclusive OR — matches exactly ONE term</span>
+                </label>
+                <button type="button" class="op-clear-btn" data-clear-op="xor" hidden>Clear</button>
+              </div>
+              <div class="tag-input-wrapper op-xor" id="xor-wrapper">
+                <input type="text" id="tag-input-xor" placeholder="Type term, press Enter or comma…" autocomplete="off">
+                <button type="button" class="tag-add-btn" data-op="xor" aria-label="Add XOR term" title="Add term">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Query Preview -->
+        <div class="query-preview" aria-live="polite">
+          <div class="query-preview-top">
+            <span class="query-preview-label">Effective Query</span>
+            <div class="query-preview-meta" id="query-preview-meta"></div>
+            <button type="button" class="btn-icon btn-copy-query" id="copy-query-btn" title="Copy query string" aria-label="Copy query string" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+            </button>
+          </div>
+          <code id="query-preview-text" class="empty">Add a base query or operator terms above to preview your search…</code>
+        </div>
+
+        <!-- Search Options Card -->
+        <div class="glass-card options-card">
+          <div class="search-options-bar">
+            <div class="form-group">
+              <label class="form-label" for="api-engine-select">API Engine</label>
+              <select class="form-select" id="api-engine-select">
+                <option value="serpapi">SerpAPI (YouTube)</option>
+                <option value="apify">Apify (Scraper)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="max-results-input">Max Results</label>
+              <input type="number" class="form-input" id="max-results-input" value="20" min="1" max="100">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="date-range-select">Upload Date</label>
+              <select class="form-select" id="date-range-select">
+                <option value="any">Any time</option>
+                <option value="24h">Past 24 hours</option>
+                <option value="3d">Past 3 days</option>
+                <option value="1w">Past 1 week</option>
+                <option value="1m">Past 1 month</option>
+                <option value="3m">Past 3 months</option>
+                <option value="6m">Past 6 months</option>
+                <option value="1y">Past 1 year</option>
+                <option value="custom">Custom range…</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="country-select">Country (GL)</label>
+              <select class="form-select" id="country-select">
+                <option value="any">Any Country</option>
+                <option value="us">United States (US)</option>
+                <option value="gb">United Kingdom (GB)</option>
+                <option value="ca">Canada (CA)</option>
+                <option value="au">Australia (AU)</option>
+                <option value="de">Germany (DE)</option>
+                <option value="fr">France (FR)</option>
+                <option value="jp">Japan (JP)</option>
+                <option value="in">India (IN)</option>
+                <option value="br">Brazil (BR)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="language-select">Language (HL)</label>
+              <select class="form-select" id="language-select">
+                <option value="any">Any Language</option>
+                <option value="en">English</option>
+                <option value="es">Spanish</option>
+                <option value="fr">French</option>
+                <option value="de">German</option>
+                <option value="pt">Portuguese</option>
+                <option value="ja">Japanese</option>
+                <option value="zh-CN">Chinese (Simplified)</option>
+                <option value="ar">Arabic</option>
+                <option value="hi">Hindi</option>
+              </select>
+            </div>
+            <div class="form-group toggle-group">
+              <span class="form-label">Auto-Keep Results</span>
+              <label class="toggle-switch" for="auto-keep-checkbox" title="Automatically mark incoming results as Kept">
+                <input type="checkbox" id="auto-keep-checkbox" checked>
+                <span class="toggle-track" aria-hidden="true"></span>
+                <span class="toggle-text" id="auto-keep-label">On</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Custom Date Range -->
+          <div id="custom-date-range" class="custom-date-row" hidden>
+            <div class="form-group">
+              <label class="form-label" for="date-after">Uploaded After</label>
+              <input type="date" class="form-input" id="date-after">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="date-before">Uploaded Before</label>
+              <input type="date" class="form-input" id="date-before">
+            </div>
+            <p class="form-error" id="date-range-error" role="alert" hidden></p>
+          </div>
+        </div>
+
+        <!-- Primary CTA -->
+        <div class="search-btn-area">
+          <button type="button" class="btn btn-primary btn-large" id="search-btn">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+            Search YouTube
+            <span class="btn-kbd" aria-hidden="true">Ctrl+↵</span>
           </button>
         </div>
-      </div>
 
-      <!-- Base Query -->
-      <div class="form-group" style="margin-bottom: 24px;">
-        <label class="form-label" for="base-query-input" style="font-size: 0.85rem; color: var(--text-primary);">Base Search Query</label>
-        <input type="text" class="form-input" id="base-query-input" placeholder="e.g. funny cat videos" autocomplete="off" style="font-size: 1.05rem; padding: 12px 16px;">
-        <span class="form-hint" style="margin-top: 4px;">Start with a basic search, then use operators below to refine it.</span>
-      </div>
-
-      <div class="operators-grid">
-
-        <!-- OR -->
-        <div class="operator-section">
-          <div class="operator-header">
-            <span class="op-badge op-or">OR</span>
-            <span class="op-desc">Match ANY of these terms</span>
+        <!-- Error Log Container -->
+        <div id="error-log-container" class="error-log-box" role="alert" hidden>
+          <div class="error-log-header">
+            <h2 class="error-log-title">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              Detailed Error Report
+            </h2>
+            <div class="error-log-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="copy-error-btn">Copy Details</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="dismiss-error-btn">Dismiss</button>
+            </div>
           </div>
-          <div class="tag-input-wrapper op-or" id="or-wrapper">
-            <input type="text" id="tag-input-or" placeholder="Add term, press Enter…" autocomplete="off">
-            <button class="tag-add-btn" data-op="or" title="Add term"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
-          </div>
-        </div>
-
-        <!-- AND -->
-        <div class="operator-section">
-          <div class="operator-header">
-            <span class="op-badge op-and">AND</span>
-            <span class="op-desc">Must include ALL terms</span>
-          </div>
-          <div class="tag-input-wrapper op-and" id="and-wrapper">
-            <input type="text" id="tag-input-and" placeholder="Add term, press Enter…" autocomplete="off">
-            <button class="tag-add-btn" data-op="and" title="Add term"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
-          </div>
-        </div>
-
-        <!-- XAND -->
-        <div class="operator-section">
-          <div class="operator-header">
-            <span class="op-badge op-xand">XAND</span>
-            <span class="op-desc">Strict AND — all must appear (client-filtered)</span>
-          </div>
-          <div class="tag-input-wrapper op-xand" id="xand-wrapper">
-            <input type="text" id="tag-input-xand" placeholder="Add term, press Enter…" autocomplete="off">
-            <button class="tag-add-btn" data-op="xand" title="Add term"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
-          </div>
-        </div>
-
-        <!-- XOR -->
-        <div class="operator-section">
-          <div class="operator-header">
-            <span class="op-badge op-xor">XOR</span>
-            <span class="op-desc">Exactly ONE of these terms (client-filtered)</span>
-          </div>
-          <div class="tag-input-wrapper op-xor" id="xor-wrapper">
-            <input type="text" id="tag-input-xor" placeholder="Add term, press Enter…" autocomplete="off">
-            <button class="tag-add-btn" data-op="xor" title="Add term"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
-          </div>
-        </div>
-
-        <!-- Negative — full width -->
-        <div class="operator-section full-width">
-          <div class="operator-header">
-            <span class="op-badge op-neg">NOT</span>
-            <span class="op-desc">Exclude results containing these terms</span>
-          </div>
-          <div class="tag-input-wrapper op-neg" id="negative-wrapper">
-            <input type="text" id="tag-input-negative" placeholder="Add term to exclude, press Enter…" autocomplete="off">
-            <button class="tag-add-btn" data-op="negative" title="Add term"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
-          </div>
-        </div>
-
-      </div><!-- /operators-grid -->
-
-      <!-- Query Preview -->
-      <div class="query-preview">
-        <span class="query-preview-label">Query</span>
-        <code id="query-preview-text" class="empty">Add search terms above to preview your query…</code>
-      </div>
-
-      <!-- Search Options -->
-      <div class="search-options-bar">
-        <div class="form-group">
-          <label class="form-label" for="api-engine-select">API Engine</label>
-          <select class="form-select" id="api-engine-select">
-            <option value="serpapi">SerpAPI — YouTube Engine</option>
-            <option value="apify">Apify — YouTube Scraper</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="max-results-input">Max Results</label>
-          <input type="number" class="form-input" id="max-results-input" value="20" min="1" max="100">
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="date-range-select">Upload Date</label>
-          <select class="form-select" id="date-range-select">
-            <option value="any">Any time</option>
-            <option value="24h">Past 24 hours</option>
-            <option value="3d">Past 3 days</option>
-            <option value="1w">Past 1 week</option>
-            <option value="1m">Past 1 month</option>
-            <option value="3m">Past 3 months</option>
-            <option value="6m">Past 6 months</option>
-            <option value="1y">Past 1 year</option>
-            <option value="custom">Custom range...</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="country-select">Country (GL)</label>
-          <select class="form-select" id="country-select">
-            <option value="any">🌍 Any Country</option>
-            <option value="us">🇺🇸 United States</option>
-            <option value="gb">🇬🇧 United Kingdom</option>
-            <option value="ca">🇨🇦 Canada</option>
-            <option value="au">🇦🇺 Australia</option>
-            <option value="de">🇩🇪 Germany</option>
-            <option value="fr">🇫🇷 France</option>
-            <option value="jp">🇯🇵 Japan</option>
-            <option value="in">🇮🇳 India</option>
-            <option value="br">🇧🇷 Brazil</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="language-select">Language (HL)</label>
-          <select class="form-select" id="language-select">
-            <option value="any">🌐 Any Language</option>
-            <option value="en">English</option>
-            <option value="es">Spanish</option>
-            <option value="fr">French</option>
-            <option value="de">German</option>
-            <option value="pt">Portuguese</option>
-            <option value="ja">Japanese</option>
-            <option value="zh-CN">Chinese (Simplified)</option>
-            <option value="ar">Arabic</option>
-            <option value="hi">Hindi</option>
-          </select>
-        </div>
-        <div class="form-group" style="display:flex; align-items:center; gap:8px; padding-bottom:10px;">
-          <input type="checkbox" id="auto-keep-checkbox" checked style="width:16px; height:16px; accent-color:var(--accent); cursor:pointer;">
-          <label class="form-label" for="auto-keep-checkbox" style="margin:0; cursor:pointer;">Auto-Keep</label>
+          <textarea id="error-log-text" class="error-log-textarea" readonly aria-label="Error details"></textarea>
         </div>
       </div>
-
-      <!-- Custom Date Range -->
-      <div id="custom-date-range" style="display:none; flex-wrap: wrap; gap: 12px; background: rgba(255,255,255,0.02); padding: 12px; border-radius: 8px; margin-bottom: 20px; border: 1px solid var(--border);">
-        <div class="form-group" style="flex: 1; min-width: 150px;">
-          <label class="form-label" for="date-after">After (YYYY-MM-DD)</label>
-          <input type="date" class="form-input" id="date-after">
-        </div>
-        <div class="form-group" style="flex: 1; min-width: 150px;">
-          <label class="form-label" for="date-before">Before (YYYY-MM-DD)</label>
-          <input type="date" class="form-input" id="date-before">
-        </div>
-      </div>
-
-      <div class="search-btn-area">
-        <button class="btn btn-primary btn-large" id="search-btn">
-          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-          Search YouTube
-        </button>
-      </div>
-
-      <!-- Error Log Container -->
-      <div id="error-log-container" style="display:none; margin-top: 20px; border: 1px solid var(--error); background: rgba(255,59,48,0.05); padding: 16px; border-radius: 8px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-          <h4 style="margin:0; color:var(--error); font-size:14px; font-weight:600;"><svg viewBox="0 0 24 24" style="width:16px; height:16px; vertical-align:-3px; margin-right:6px;"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>Detailed Error Report</h4>
-          <button class="btn btn-secondary btn-small" id="copy-error-btn">Copy Details</button>
-        </div>
-        <textarea id="error-log-text" readonly style="width:100%; height:120px; background:var(--bg-elevated); color:var(--text-muted); border:1px solid var(--border); border-radius:6px; padding:10px; font-family:monospace; font-size:12px; resize:vertical; line-height:1.4; outline:none;"></textarea>
-      </div>
-    </div><!-- /panel-search -->
+    </section><!-- /panel-search -->
 
 
     <!-- ════════════════════════════════════
          PANEL: Results
     ════════════════════════════════════ -->
-    <div id="panel-results" class="panel">
-      <div class="panel-header">
-        <div>
-          <h1 class="panel-title">Search <span>Results</span></h1>
-          <p class="panel-subtitle">Keep or dismiss each result, then copy or save your curated URLs.</p>
+    <section id="panel-results" class="panel" aria-labelledby="results-panel-heading">
+      <div class="panel-inner">
+        <div class="panel-header">
+          <div>
+            <h1 class="panel-title" id="results-panel-heading">Search <span>Results</span></h1>
+            <p class="panel-subtitle" id="results-query-subtitle">Keep or dismiss videos, preview inline, or export your curated URLs.</p>
+          </div>
+          <div class="panel-actions">
+            <button type="button" class="btn btn-ghost" id="refine-search-btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+              Refine Query
+            </button>
+          </div>
         </div>
-      </div>
 
-      <div class="results-toolbar">
-        <div class="results-stats" id="results-stats">Run a search to see results.</div>
-        <button class="btn btn-green" id="keep-all-btn">
-          <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>Keep All
-        </button>
-        <button class="btn btn-rose" id="dismiss-all-btn">
-          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>Dismiss All
-        </button>
-        <button class="btn btn-blue" id="copy-urls-btn">
-          <svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>Copy Kept URLs
-        </button>
-        <button class="btn btn-primary" id="save-to-list-btn">
-          <svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z"/></svg>Save to List
-        </button>
-      </div>
+        <!-- Status Tabs + Filter / Sort / View Bar -->
+        <div class="results-controls-card" id="results-controls-card">
+          <div class="results-toolbar-row">
+            <div class="segmented-tabs" role="tablist" aria-label="Filter results by curation status" id="results-status-tabs">
+              <button type="button" class="seg-tab active" role="tab" aria-selected="true" data-filter="all">All <span class="tab-count" id="count-all">0</span></button>
+              <button type="button" class="seg-tab" role="tab" aria-selected="false" data-filter="kept">Kept <span class="tab-count" id="count-kept">0</span></button>
+              <button type="button" class="seg-tab" role="tab" aria-selected="false" data-filter="pending">Pending <span class="tab-count" id="count-pending">0</span></button>
+              <button type="button" class="seg-tab" role="tab" aria-selected="false" data-filter="dismissed">Dismissed <span class="tab-count" id="count-dismissed">0</span></button>
+            </div>
 
-      <div id="results-grid"></div>
-    </div><!-- /panel-results -->
+            <div class="results-filter-controls">
+              <div class="compact-search-wrap">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                <input type="search" class="form-input compact-input" id="results-filter-input" placeholder="Filter titles or channels…" aria-label="Filter current results">
+              </div>
+
+              <select class="form-select compact-select" id="results-sort-select" aria-label="Sort results">
+                <option value="relevance">Sort: Relevance</option>
+                <option value="views-desc">Most Views</option>
+                <option value="likes-desc">Most Likes</option>
+                <option value="title-asc">Title (A–Z)</option>
+              </select>
+
+              <div class="view-toggle" role="group" aria-label="Results layout">
+                <button type="button" class="btn-icon view-btn active" data-view="list" aria-pressed="true" title="List view" aria-label="List view">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                </button>
+                <button type="button" class="btn-icon view-btn" data-view="grid" aria-pressed="false" title="Grid view" aria-label="Grid view">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="results-toolbar">
+            <div class="results-stats" id="results-stats" aria-live="polite">Run a search to see results.</div>
+            <div class="results-bulk-actions">
+              <button type="button" class="btn btn-green btn-sm" id="keep-all-btn" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Keep All
+              </button>
+              <button type="button" class="btn btn-rose btn-sm" id="dismiss-all-btn" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>Dismiss All
+              </button>
+              <button type="button" class="btn btn-blue btn-sm" id="copy-urls-btn" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
+                Export Kept <span class="btn-count" id="export-kept-count"></span>
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" id="save-to-list-btn" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z"/></svg>
+                Save to List
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div id="results-grid" class="results-list-view"></div>
+      </div>
+    </section><!-- /panel-results -->
 
 
     <!-- ════════════════════════════════════
          PANEL: Saved Lists
     ════════════════════════════════════ -->
-    <div id="panel-lists" class="panel">
-      <div class="panel-header">
-        <div>
-          <h1 class="panel-title">Saved <span>Lists</span></h1>
-          <p class="panel-subtitle">Manage, export, and delete your saved YouTube URL collections.</p>
+    <section id="panel-lists" class="panel" aria-labelledby="lists-panel-heading">
+      <div class="panel-inner">
+        <div class="panel-header">
+          <div>
+            <h1 class="panel-title" id="lists-panel-heading">Saved <span>Lists</span></h1>
+            <p class="panel-subtitle" id="lists-summary-subtitle">Organize, search, import, and export your curated YouTube URL collections.</p>
+          </div>
+          <div class="panel-actions">
+            <button type="button" class="btn btn-primary" id="create-list-btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              New List
+            </button>
+          </div>
         </div>
-        <div class="panel-actions">
-          <button class="btn btn-primary" id="create-list-btn">
-            <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>New List
-          </button>
+
+        <div class="lists-filter-bar" id="lists-filter-bar" hidden>
+          <div class="compact-search-wrap" style="max-width:360px; flex:1;">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+            <input type="search" class="form-input compact-input" id="lists-search-input" placeholder="Search saved lists or video titles…" aria-label="Search saved lists">
+          </div>
+          <div class="lists-meta-pills" id="lists-meta-pills"></div>
         </div>
+
+        <div id="lists-container"></div>
       </div>
-      <div id="lists-container"></div>
-    </div><!-- /panel-lists -->
+    </section><!-- /panel-lists -->
 
 
     <!-- ════════════════════════════════════
          PANEL: Settings
     ════════════════════════════════════ -->
-    <div id="panel-settings" class="panel">
-      <div class="panel-header">
-        <div>
-          <h1 class="panel-title">Settings &amp; <span>API Keys</span></h1>
-          <p class="panel-subtitle">Configure your API keys below or in your local .env file. Stored locally on your machine.</p>
-        </div>
-      </div>
-
-      <!-- Keys section -->
-      <div id="settings-keys-section">
-
-        <!-- SerpAPI -->
-        <div class="settings-section">
-          <div class="settings-section-title">SerpAPI</div>
-          <div class="key-field">
-            <div class="key-field-header">
-              <div class="key-provider-dot" style="background:#5C6AC4"></div>
-              <span class="key-provider-name">SerpAPI</span>
-              <span class="key-provider-tag">YouTube Search Engine</span>
-              <span class="key-status unset" id="serpapi-key-status">Not set</span>
-            </div>
-            <div class="key-field-body">
-              <div class="form-group">
-                <label class="form-label" for="serpapi-key-input">API Key</label>
-                <div class="input-group">
-                  <input type="password" class="form-input" id="serpapi-key-input" placeholder="••••••••••••••••••••••••••••••••••••••••">
-                  <span class="input-suffix" id="serpapi-eye-btn">
-                    <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                  </span>
-                </div>
-                <span class="form-hint">Get your key at <a href="https://serpapi.com/manage-api-key" target="_blank" rel="noopener" style="color:var(--accent-bright)">serpapi.com/manage-api-key</a></span>
-              </div>
-              <div style="margin-top:10px">
-                <button class="btn btn-ghost" id="serpapi-test-btn">Test Connection</button>
-              </div>
-              <div id="serpapi-test-result" class="test-result"></div>
-            </div>
+    <section id="panel-settings" class="panel" aria-labelledby="settings-panel-heading">
+      <div class="panel-inner">
+        <div class="panel-header">
+          <div>
+            <h1 class="panel-title" id="settings-panel-heading">Settings &amp; <span>API Keys</span></h1>
+            <p class="panel-subtitle">Configure your search providers and preferences. Everything stays on your machine.</p>
           </div>
         </div>
 
-        <!-- Apify -->
-        <div class="settings-section">
-          <div class="settings-section-title">Apify</div>
-          <div class="key-field">
-            <div class="key-field-header">
-              <div class="key-provider-dot" style="background:#FF9112"></div>
-              <span class="key-provider-name">Apify</span>
-              <span class="key-provider-tag">YouTube Scraper Actor</span>
-              <span class="key-status unset" id="apify-token-status">Not set</span>
-            </div>
-            <div class="key-field-body">
-              <div class="settings-grid">
-                <div class="form-group">
-                  <label class="form-label" for="apify-token-input">API Token</label>
-                  <div class="input-group">
-                    <input type="password" class="form-input" id="apify-token-input" placeholder="apify_api_••••••••••••••••••••••••••••••••">
-                    <span class="input-suffix" id="apify-eye-btn">
-                      <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                    </span>
+        <!-- Local Proxy Sync Status -->
+        <div id="server-sync-banner" class="callout callout-info" role="status">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <div class="callout-body">
+            <strong id="server-sync-title">Checking local server…</strong>
+            <span id="server-sync-desc">Connecting to localhost:8042 for CORS proxy and .env persistence.</span>
+          </div>
+        </div>
+
+        <!-- Keys section -->
+        <div id="settings-keys-section">
+          <!-- SerpAPI -->
+          <div class="settings-section">
+            <h2 class="settings-section-title">Search Providers</h2>
+            <div class="providers-grid">
+              <div class="key-field">
+                <div class="key-field-header">
+                  <div class="key-provider-dot" style="background:#6366f1" aria-hidden="true"></div>
+                  <span class="key-provider-name">SerpAPI</span>
+                  <span class="key-provider-tag">Fast YouTube Engine</span>
+                  <span class="key-status unset" id="serpapi-key-status">Not set</span>
+                </div>
+                <div class="key-field-body">
+                  <div class="form-group">
+                    <label class="form-label" for="serpapi-key-input">API Key</label>
+                    <div class="input-group">
+                      <input type="password" class="form-input" id="serpapi-key-input" placeholder="Paste your SerpAPI key…" autocomplete="off">
+                      <button type="button" class="input-suffix" id="serpapi-eye-btn" aria-label="Show SerpAPI key" aria-pressed="false">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                      </button>
+                    </div>
+                    <span class="form-hint">Get your key at <a href="https://serpapi.com/manage-api-key" target="_blank" rel="noopener noreferrer">serpapi.com/manage-api-key</a></span>
                   </div>
-                  <span class="form-hint">Get your token at <a href="https://console.apify.com/settings/integrations" target="_blank" rel="noopener" style="color:var(--accent-bright)">console.apify.com → Integrations</a></span>
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="actor-id-input">Actor ID</label>
-                  <input type="text" class="form-input" id="actor-id-input" placeholder="streamers/youtube-scraper" value="streamers/youtube-scraper">
-                  <span class="form-hint">E.g. <code>streamers/youtube-scraper</code> or <code>datapilot/youtube-scraper</code></span>
+                  <div class="key-actions-row">
+                    <button type="button" class="btn btn-ghost btn-sm" id="serpapi-test-btn">Test Connection</button>
+                  </div>
+                  <div id="serpapi-test-result" class="test-result" aria-live="polite"></div>
                 </div>
               </div>
-              <div style="margin-top:10px">
-                <button class="btn btn-ghost" id="apify-test-btn">Test Connection</button>
+
+              <!-- Apify -->
+              <div class="key-field">
+                <div class="key-field-header">
+                  <div class="key-provider-dot" style="background:#f59e0b" aria-hidden="true"></div>
+                  <span class="key-provider-name">Apify</span>
+                  <span class="key-provider-tag">Deep YouTube Scraper</span>
+                  <span class="key-status unset" id="apify-token-status">Not set</span>
+                </div>
+                <div class="key-field-body">
+                  <div class="settings-grid">
+                    <div class="form-group">
+                      <label class="form-label" for="apify-token-input">API Token</label>
+                      <div class="input-group">
+                        <input type="password" class="form-input" id="apify-token-input" placeholder="apify_api_…" autocomplete="off">
+                        <button type="button" class="input-suffix" id="apify-eye-btn" aria-label="Show Apify token" aria-pressed="false">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                        </button>
+                      </div>
+                      <span class="form-hint">Get your token at <a href="https://console.apify.com/settings/integrations" target="_blank" rel="noopener noreferrer">console.apify.com → Integrations</a></span>
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label" for="actor-id-input">Actor ID</label>
+                      <input type="text" class="form-input" id="actor-id-input" placeholder="streamers/youtube-scraper" value="streamers/youtube-scraper">
+                      <span class="form-hint">E.g. <code>streamers/youtube-scraper</code> or <code>datapilot/youtube-scraper</code></span>
+                    </div>
+                  </div>
+                  <div class="key-actions-row">
+                    <button type="button" class="btn btn-ghost btn-sm" id="apify-test-btn">Test Connection</button>
+                  </div>
+                  <div id="apify-test-result" class="test-result" aria-live="polite"></div>
+                </div>
               </div>
-              <div id="apify-test-result" class="test-result"></div>
             </div>
+          </div>
+
+          <!-- Default Preferences -->
+          <div class="settings-section">
+            <h2 class="settings-section-title">Default Search Preferences</h2>
+            <div class="glass-card prefs-grid">
+              <div class="form-group">
+                <label class="form-label" for="pref-default-engine">Default API Engine</label>
+                <select class="form-select" id="pref-default-engine">
+                  <option value="serpapi">SerpAPI (YouTube)</option>
+                  <option value="apify">Apify (Scraper)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="pref-default-max">Default Max Results</label>
+                <input type="number" class="form-input" id="pref-default-max" value="20" min="1" max="100">
+              </div>
+              <div class="form-group toggle-group">
+                <span class="form-label">Default Auto-Keep</span>
+                <label class="toggle-switch" for="pref-default-autokeep">
+                  <input type="checkbox" id="pref-default-autokeep" checked>
+                  <span class="toggle-track" aria-hidden="true"></span>
+                  <span class="toggle-text" id="pref-autokeep-label">On</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Save / Reset buttons -->
+          <div class="settings-actions-row">
+            <button type="button" class="btn btn-primary" id="settings-save-btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+              Save Settings
+            </button>
+            <button type="button" class="btn btn-ghost" id="settings-reset-btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 102.13-9.36L1 10"/></svg>
+              Clear API Keys
+            </button>
           </div>
         </div>
 
-        <!-- Save button -->
-        <div style="display:flex;gap:12px;align-items:center;margin-top:8px">
-          <button class="btn btn-primary" id="settings-save-btn">
-            <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>Save Settings
-          </button>
-          <button class="btn btn-ghost" id="settings-reset-btn">
-            <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 102.13-9.36L1 10"/></svg>Reset All
-          </button>
+        <!-- Privacy Note -->
+        <div class="glass-card privacy-card">
+          <div class="section-label">Privacy &amp; Local Execution</div>
+          <ul class="privacy-list">
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+              <span>API keys stay strictly <strong>on your local machine</strong> (browser storage + local <code>.env</code>).</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+              <span>Zero telemetry, zero analytics, and privacy-enhanced YouTube embeds (<code>youtube-nocookie.com</code>).</span>
+            </li>
+          </ul>
         </div>
-
-      </div><!-- /settings-keys-section -->
-
-      <!-- Security Note -->
-      <div class="glass-card" style="margin-top:28px">
-        <div class="section-label">Privacy &amp; Security</div>
-        <ul style="list-style:none;display:flex;flex-direction:column;gap:8px;margin-top:8px">
-          <li style="font-size:0.8rem;color:var(--text-secondary);display:flex;gap:8px;align-items:flex-start">
-            <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:var(--green);fill:none;flex-shrink:0;margin-top:2px"><polyline points="20 6 9 17 4 12"/></svg>
-            Keys are stored <strong>locally in your browser or .env file</strong> — never uploaded to external servers.
-          </li>
-          <li style="font-size:0.8rem;color:var(--text-secondary);display:flex;gap:8px;align-items:flex-start">
-            <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:var(--green);fill:none;flex-shrink:0;margin-top:2px"><polyline points="20 6 9 17 4 12"/></svg>
-            Zero telemetry, zero tracking. All queries run locally through your machine.
-          </li>
-        </ul>
       </div>
-
-    </div><!-- /panel-settings -->
+    </section><!-- /panel-settings -->
 
   </main>
 </div><!-- /#app -->
 
 
 <!-- ── Loading Overlay ── -->
-<div id="loading-overlay">
-  <div class="spinner"></div>
-  <div class="loading-text" id="loading-text">Searching YouTube…</div>
+<div id="loading-overlay" role="dialog" aria-modal="true" aria-labelledby="loading-text" aria-hidden="true">
+  <div class="loading-card">
+    <div class="spinner" aria-hidden="true"></div>
+    <div class="loading-text" id="loading-text">Searching YouTube…</div>
+    <div class="loading-subtext" id="loading-subtext">0s elapsed</div>
+    <button type="button" class="btn btn-ghost btn-sm" id="cancel-search-btn">Cancel Search</button>
+  </div>
 </div>
 
-<!-- ── Modal: URL Output ── -->
-<div id="modal-urls" class="modal-overlay">
+
+<!-- ── Modal: Export URLs ── -->
+<div id="modal-urls" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-urls-title" aria-hidden="true">
   <div class="modal-box">
     <div class="modal-header">
-      <h2 class="modal-title">
-        <svg viewBox="0 0 24 24" style="width:18px;height:18px;stroke:var(--accent-bright);fill:none;vertical-align:middle;margin-right:6px"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
-        YouTube URLs
+      <h2 class="modal-title" id="modal-urls-title">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
+        Export Curated Results
       </h2>
-      <button class="modal-close" id="modal-urls-close">✕</button>
+      <button type="button" class="modal-close" data-close-modal="modal-urls" aria-label="Close export modal">✕</button>
     </div>
+
+    <div class="export-format-bar" role="tablist" aria-label="Export format">
+      <button type="button" class="seg-tab active" role="tab" aria-selected="true" data-export-format="urls">Plain URLs</button>
+      <button type="button" class="seg-tab" role="tab" aria-selected="false" data-export-format="markdown">Markdown</button>
+      <button type="button" class="seg-tab" role="tab" aria-selected="false" data-export-format="csv">CSV</button>
+    </div>
+
     <div class="url-count-bar">
       <span id="url-count-label">0 URLs</span>
-      <span style="font-size:0.72rem;color:var(--text-muted)">Plain URLs only — select all &amp; copy, or use the button below</span>
+      <span class="url-count-hint">Click output to select all</span>
     </div>
-    <textarea id="url-output-textarea" readonly spellcheck="false" onclick="this.select()"></textarea>
+    <textarea id="url-output-textarea" readonly spellcheck="false" aria-label="Exported YouTube links"></textarea>
     <div class="modal-footer">
-      <button class="btn btn-ghost" id="modal-urls-close-btn" onclick="ModalManager.close('modal-urls')">Close</button>
-      <button class="btn btn-primary" id="copy-urls-final-btn">
-        <svg viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>Copy All URLs
+      <button type="button" class="btn btn-ghost" data-close-modal="modal-urls">Close</button>
+      <button type="button" class="btn btn-secondary" id="download-urls-btn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download
+      </button>
+      <button type="button" class="btn btn-primary" id="copy-urls-final-btn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
+        Copy All
       </button>
     </div>
   </div>
 </div>
 
 
-<!-- ── Modal: Help & FAQ ── -->
-<div id="modal-help" class="modal-overlay">
-  <div class="modal-box" style="max-width:550px">
+<!-- ── Modal: Video Preview ── -->
+<div id="modal-preview" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="preview-modal-title" aria-hidden="true">
+  <div class="modal-box modal-box-wide">
     <div class="modal-header">
-      <h2 class="modal-title">
-        <svg viewBox="0 0 24 24" style="width:18px;height:18px;stroke:var(--accent-bright);fill:none;vertical-align:middle;margin-right:6px"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        Help &amp; FAQ
-      </h2>
-      <button class="modal-close" onclick="ModalManager.close('modal-help')">✕</button>
+      <h2 class="modal-title preview-title-clamp" id="preview-modal-title">Video Preview</h2>
+      <button type="button" class="modal-close" data-close-modal="modal-preview" aria-label="Close preview">✕</button>
     </div>
-    
-    <div style="font-size:0.85rem; color:var(--text-secondary); line-height:1.6; max-height:60vh; overflow-y:auto; padding-right:10px;">
-      <h3 style="color:var(--text-primary); margin-top:0; font-size:1rem;">Search Operators</h3>
-      <ul style="padding-left:20px; margin-bottom:20px; display:flex; flex-direction:column; gap:6px;">
-        <li><strong>Base Query:</strong> The required foundation string of your search (e.g. "AI Suicide").</li>
-        <li><strong>AND:</strong> Must include ALL of these terms.</li>
-        <li><strong>OR:</strong> Native YouTube OR. Combines with the base query as alternatives.</li>
-        <li><strong>XAND (Exclusive AND):</strong> Strict client-side filter. Results must strictly contain ALL terms in the title, description, or channel.</li>
-        <li><strong>XOR (Exclusive OR):</strong> Strict client-side filter. Results must strictly contain EXACTLY ONE of the terms (A but not B).</li>
-        <li><strong>Negative:</strong> Must NOT include these terms.</li>
-      </ul>
-
-      <h3 style="color:var(--text-primary); font-size:1rem;">Why is my search failing?</h3>
-      <p style="margin-bottom:20px;">
-        If you see a "Failed to fetch" error, it's usually because you opened <code>index.html</code> directly from your hard drive (`file:///`). Browsers strictly block this for security. 
-        <br><br>
-        <strong>The Fix:</strong> Run a local server. If you have Python installed, open your terminal/command prompt in the app folder and run:<br>
-        <code style="display:inline-block; margin-top:6px; background:var(--bg-elevated); padding:4px 8px; border-radius:4px;">python3 -m http.server 8000</code><br>
-        Then open <a href="http://localhost:8000" target="_blank" style="color:var(--accent-bright);">http://localhost:8000</a> in your browser.
-      </p>
-
-      <h3 style="color:var(--text-primary); font-size:1rem;">Why are API fields locked?</h3>
-      <p style="margin-bottom:10px;">
-        To protect your API keys from unauthorized access on your machine, this app uses AES-256-GCM encryption. Click the <strong>Set Master Password</strong> button in the Settings tab to create a local password and unlock the fields.
-      </p>
-    </div>
-    
-    <div class="modal-footer" style="margin-top:16px;">
-      <button class="btn btn-ghost" onclick="ModalManager.close('modal-help')">Close Help</button>
+    <div class="video-embed-wrap" id="video-embed-wrap"></div>
+    <div class="preview-meta-bar" id="preview-meta-bar"></div>
+    <div class="modal-footer">
+      <a href="#" target="_blank" rel="noopener noreferrer" class="btn btn-ghost" id="preview-open-yt-btn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+        Open on YouTube
+      </a>
+      <button type="button" class="btn btn-rose" id="preview-dismiss-btn">Dismiss</button>
+      <button type="button" class="btn btn-green" id="preview-keep-btn">Keep</button>
     </div>
   </div>
 </div>
 
+
 <!-- ── Modal: Save to List ── -->
-<div id="modal-save-list" class="modal-overlay">
-  <div class="modal-box" style="max-width:440px">
+<div id="modal-save-list" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-save-title" aria-hidden="true">
+  <div class="modal-box modal-box-sm">
     <div class="modal-header">
-      <h2 class="modal-title">
-        <svg viewBox="0 0 24 24" style="width:17px;height:17px;stroke:var(--accent-bright);fill:none;vertical-align:middle;margin-right:6px"><path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z"/></svg>
+      <h2 class="modal-title" id="modal-save-title">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z"/></svg>
         Save to List
       </h2>
-      <button class="modal-close" onclick="ModalManager.close('modal-save-list')">✕</button>
+      <button type="button" class="modal-close" data-close-modal="modal-save-list" aria-label="Close save modal">✕</button>
     </div>
-    <p style="font-size:0.83rem;color:var(--text-muted);margin-bottom:16px">
-      Saving <strong id="save-items-count">0 kept results</strong> to a list.
+    <p class="modal-lead">
+      Saving <strong id="save-items-count">0 kept results</strong> to a collection.
     </p>
     <div class="form-group" style="margin-bottom:14px">
-      <label class="form-label" for="save-list-select">Choose or create a list</label>
+      <label class="form-label" for="save-list-select">Destination list</label>
       <select class="form-select" id="save-list-select">
         <option value="">— Create new list —</option>
       </select>
     </div>
-    <div class="form-group" id="new-list-name-row" style="display:none">
+    <div class="form-group" id="new-list-name-row">
       <label class="form-label" for="new-list-name-input">New list name</label>
-      <input type="text" class="form-input" id="new-list-name-input" placeholder="e.g. My Research, Marketing Videos…">
+      <input type="text" class="form-input" id="new-list-name-input" placeholder="e.g. AI Research, Reference Videos…" autocomplete="off">
     </div>
     <div class="modal-footer">
-      <button class="btn btn-ghost" id="save-list-cancel-btn">Cancel</button>
-      <button class="btn btn-primary" id="save-list-confirm-btn">
-        <svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z"/></svg>Save
+      <button type="button" class="btn btn-ghost" data-close-modal="modal-save-list">Cancel</button>
+      <button type="button" class="btn btn-primary" id="save-list-confirm-btn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z"/></svg>
+        Save
       </button>
+    </div>
+  </div>
+</div>
+
+
+<!-- ── Modal: Create / Import List ── -->
+<div id="modal-create-list" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-create-list-title" aria-hidden="true">
+  <div class="modal-box modal-box-sm">
+    <div class="modal-header">
+      <h2 class="modal-title" id="modal-create-list-title">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        Create New List
+      </h2>
+      <button type="button" class="modal-close" data-close-modal="modal-create-list" aria-label="Close create list modal">✕</button>
+    </div>
+    <div class="form-group" style="margin-bottom:14px">
+      <label class="form-label" for="create-list-name-input">List name</label>
+      <input type="text" class="form-input" id="create-list-name-input" placeholder="e.g. Competitor Analysis" autocomplete="off">
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="create-list-urls-input">Import YouTube URLs <span class="label-optional">(optional, one per line)</span></label>
+      <textarea class="form-textarea" id="create-list-urls-input" rows="4" placeholder="https://www.youtube.com/watch?v=..."></textarea>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" data-close-modal="modal-create-list">Cancel</button>
+      <button type="button" class="btn btn-primary" id="create-list-confirm-btn">Create List</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- ── Modal: Confirm Action ── -->
+<div id="modal-confirm" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title" aria-hidden="true">
+  <div class="modal-box modal-box-sm">
+    <div class="modal-header">
+      <h2 class="modal-title" id="confirm-modal-title">Confirm Action</h2>
+      <button type="button" class="modal-close" data-close-modal="modal-confirm" aria-label="Close confirmation dialog">✕</button>
+    </div>
+    <p class="modal-lead" id="confirm-modal-message">Are you sure?</p>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" data-close-modal="modal-confirm">Cancel</button>
+      <button type="button" class="btn btn-rose" id="confirm-modal-ok-btn">Confirm</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- ── Modal: Help & Shortcuts ── -->
+<div id="modal-help" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-help-title" aria-hidden="true">
+  <div class="modal-box modal-box-wide">
+    <div class="modal-header">
+      <h2 class="modal-title" id="modal-help-title">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        Help, Operators &amp; Keyboard Shortcuts
+      </h2>
+      <button type="button" class="modal-close" data-close-modal="modal-help" aria-label="Close help modal">✕</button>
+    </div>
+
+    <div class="help-content">
+      <section class="help-section">
+        <h3>Boolean Search Operators</h3>
+        <dl class="help-dl">
+          <div>
+            <dt><span class="op-badge op-or">OR</span></dt>
+            <dd>Matches <strong>any</strong> of the listed terms natively in YouTube search. Great for synonyms or alternative tools.</dd>
+          </div>
+          <div>
+            <dt><span class="op-badge op-and">AND</span></dt>
+            <dd>Adds quoted required phrases directly to the YouTube search query.</dd>
+          </div>
+          <div>
+            <dt><span class="op-badge op-neg">NOT</span></dt>
+            <dd>Excludes terms via <code>-term</code> in YouTube search <em>and</em> removes any matching results locally.</dd>
+          </div>
+          <div>
+            <dt><span class="op-badge op-xand">XAND</span></dt>
+            <dd><strong>Strict client-side AND.</strong> Every term must appear as a whole word in the returned video title, channel name, or description.</dd>
+          </div>
+          <div>
+            <dt><span class="op-badge op-xor">XOR</span></dt>
+            <dd><strong>Exclusive OR.</strong> Keeps only videos matching <em>exactly one</em> of the listed terms (A or B, never both).</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="help-section">
+        <h3>Keyboard Shortcuts</h3>
+        <div class="shortcuts-grid">
+          <div class="shortcut-item"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> <span>Run search from anywhere on Search tab</span></div>
+          <div class="shortcut-item"><kbd>1</kbd> – <kbd>4</kbd> <span>Switch panels (Search, Results, Lists, Settings)</span></div>
+          <div class="shortcut-item"><kbd>J</kbd> / <kbd>K</kbd> <span>Next / previous result card</span></div>
+          <div class="shortcut-item"><kbd>A</kbd> / <kbd>X</kbd> <span>Keep / Dismiss focused result card</span></div>
+          <div class="shortcut-item"><kbd>P</kbd> / <kbd>O</kbd> <span>Preview inline / Open on YouTube</span></div>
+          <div class="shortcut-item"><kbd>?</kbd> / <kbd>Esc</kbd> <span>Open help / Close active modal</span></div>
+        </div>
+      </section>
+
+      <section class="help-section">
+        <h3>Local Server &amp; API Key Setup</h3>
+        <p>
+          To avoid browser CORS restrictions and automatically sync API keys to your local <code>.env</code> file, run the bundled local proxy server:
+        </p>
+        <pre class="help-code">python server.py</pre>
+        <p>
+          Then open <a href="http://localhost:8042" target="_blank" rel="noopener noreferrer">http://localhost:8042</a> (or launch the native window with <code>python desktop.py</code>). You only need one provider configured — either <strong>SerpAPI</strong> or <strong>Apify</strong>.
+        </p>
+      </section>
+    </div>
+
+    <div class="modal-footer">
+      <button type="button" class="btn btn-primary" data-close-modal="modal-help">Got it</button>
     </div>
   </div>
 </div>
 
 <!-- ── Toast Container ── -->
-<div id="toast-container"></div>
+<div id="toast-container" role="region" aria-label="Notifications" aria-live="polite" aria-atomic="false"></div>
 
 <script src="crypto.js"></script>
 <script src="app.js"></script>
