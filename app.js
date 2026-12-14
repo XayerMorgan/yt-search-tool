@@ -30,8 +30,12 @@ const App = {
     resultsFilter: 'all', // all | kept | pending | dismissed
     resultsSearch: '',
     resultsSort: 'relevance',
-    resultsView: 'list', // list | grid
+    resultsView: 'grid', // list | grid
     focusedResultIdx: -1,
+    selected: new Set(),
+    lastClickedIdx: -1,
+    activeTrayList: '',
+    trayExportFormat: 'urls',
     lists: {},
     openLists: new Set(),
     listsFilter: '',
@@ -327,6 +331,9 @@ const Nav = {
   go(panel) {
     if (!panel || !$(`panel-${panel}`)) return;
     App.state.panel = panel;
+    const mainEl = $('main-content');
+    if (mainEl) mainEl.classList.toggle('desk-active', panel === 'search' || panel === 'results');
+
     $$('.nav-item[data-panel]').forEach(i => {
       const active = i.dataset.panel === panel;
       i.classList.toggle('active', active);
@@ -461,6 +468,37 @@ const TagInputs = {
 
     const clearBtn = document.querySelector(`[data-clear-op="${op}"]`);
     if (clearBtn) clearBtn.hidden = App.state.terms[op].length === 0;
+    this.renderComposerChips();
+  },
+
+  renderComposerChips() {
+    const container = $('composer-rule-chips');
+    if (!container) return;
+    container.innerHTML = '';
+    const labels = { and: 'MUST', or: 'ANY', negative: 'NOT', xand: 'XAND', xor: 'XOR' };
+    ['and', 'or', 'negative', 'xand', 'xor'].forEach(op => {
+      const terms = App.state.terms[op] || [];
+      if (!terms.length) return;
+      const chip = document.createElement('div');
+      chip.className = `rule-chip role-${op}`;
+      chip.innerHTML = `<span class="rule-role">${labels[op]}</span><span>${escapeHtml(terms.join(' / '))}</span><button type="button" class="rule-chip-x" aria-label="Clear ${labels[op]} terms">×</button>`;
+      chip.addEventListener('click', e => {
+        if (e.target.closest('.rule-chip-x')) return;
+        const pop = $('rule-popover');
+        if (pop) {
+          pop.hidden = false;
+          $('composer-add-rule-btn')?.setAttribute('aria-expanded', 'true');
+          $(`tag-input-${op}`)?.focus();
+        }
+      });
+      chip.querySelector('.rule-chip-x').addEventListener('click', e => {
+        e.stopPropagation();
+        App.state.terms[op] = [];
+        this.renderTags(op);
+        QueryBuilder.updatePreview();
+      });
+      container.appendChild(chip);
+    });
   },
 
   clearAll() {
@@ -896,33 +934,46 @@ const QueryBuilder = {
   }
 };
 
-// ── Loading Overlay (with timer & Cancel) ──────────────
+// ── Loading Strip & Skeleton Grid (non-blocking) ───────
 const LoadingOverlay = {
   _timer: null,
   _startTs: 0,
 
   show(msg = 'Searching YouTube…') {
     const el = $('loading-overlay');
-    if (!el) return;
-    $('loading-text').textContent = msg;
-    this._startTs = Date.now();
-    $('loading-subtext').textContent = '0s elapsed';
-    clearInterval(this._timer);
-    this._timer = setInterval(() => {
-      const sec = Math.floor((Date.now() - this._startTs) / 1000);
-      $('loading-subtext').textContent = `${sec}s elapsed`;
-    }, 500);
-    el.classList.add('active');
-    el.setAttribute('aria-hidden', 'false');
-    $('cancel-search-btn')?.focus();
+    if (el) {
+      $('loading-text').textContent = msg;
+      this._startTs = Date.now();
+      $('loading-subtext').textContent = '0s elapsed';
+      clearInterval(this._timer);
+      this._timer = setInterval(() => {
+        const sec = Math.floor((Date.now() - this._startTs) / 1000);
+        $('loading-subtext').textContent = `${sec}s elapsed`;
+      }, 500);
+      el.hidden = false;
+      el.setAttribute('aria-hidden', 'false');
+    }
+    const skel = $('skeleton-grid');
+    if (skel) {
+      skel.innerHTML = Array.from({ length: 6 }, () =>
+        '<div class="skeleton-card"><div class="skeleton-thumb"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>'
+      ).join('');
+      skel.hidden = false;
+    }
   },
 
   hide() {
     clearInterval(this._timer);
     const el = $('loading-overlay');
-    if (!el) return;
-    el.classList.remove('active');
-    el.setAttribute('aria-hidden', 'true');
+    if (el) {
+      el.hidden = true;
+      el.setAttribute('aria-hidden', 'true');
+    }
+    const skel = $('skeleton-grid');
+    if (skel) {
+      skel.hidden = true;
+      skel.innerHTML = '';
+    }
   }
 };
 
@@ -1434,49 +1485,80 @@ const ResultsManager = {
     }
 
     const frag = document.createDocumentFragment();
-    visible.forEach((r, idx) => frag.appendChild(this.buildCard(r, idx)));
+    visible.forEach((r, idx) => frag.appendChild(this.buildCard(r, idx, visible)));
     grid.appendChild(frag);
+    this.updateSelectionBar();
   },
 
-  buildCard(result, idx) {
+  isRecentVideo(publishedDate) {
+    const dt = QueryBuilder.parsePublishedDate(publishedDate);
+    if (!dt) return false;
+    return (Date.now() - dt.getTime()) <= 7 * 24 * 60 * 60 * 1000;
+  },
+
+  toggleSelect(id, idx, shiftKey = false, visible = null) {
+    const list = visible || this.getVisibleResults();
+    if (shiftKey && App.state.lastClickedIdx >= 0 && App.state.lastClickedIdx < list.length) {
+      const start = Math.min(App.state.lastClickedIdx, idx);
+      const end = Math.max(App.state.lastClickedIdx, idx);
+      const targetState = !App.state.selected.has(id);
+      for (let i = start; i <= end; i++) {
+        if (targetState) App.state.selected.add(list[i].id);
+        else App.state.selected.delete(list[i].id);
+      }
+    } else {
+      if (App.state.selected.has(id)) App.state.selected.delete(id);
+      else App.state.selected.add(id);
+    }
+    App.state.lastClickedIdx = idx;
+    this.render();
+  },
+
+  buildCard(result, idx, visible) {
     const card = document.createElement('article');
-    card.className = `result-card${result.kept === true ? ' kept' : result.kept === false ? ' dismissed' : ''}${idx === App.state.focusedResultIdx ? ' keyboard-focused' : ''}`;
-    card.dataset.id = result.id;
-
-    const stats = [
-      result.views ? `<span class="result-stat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>${escapeHtml(formatNumber(result.views))} views</span>` : '',
-      result.likes ? `<span class="result-stat" title="Likes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>${escapeHtml(formatNumber(result.likes))}</span>` : '',
-      result.publishedDate ? `<span class="result-stat"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>${escapeHtml(result.publishedDate)}</span>` : ''
-    ].filter(Boolean).join('');
-
     const isKept = result.kept === true;
     const isDismissed = result.kept === false;
+    const isSelected = App.state.selected.has(result.id);
+    const activeIdx = App.state.focusedResultIdx >= 0 ? App.state.focusedResultIdx : 0;
+
+    card.className = `result-card${isKept ? ' kept' : isDismissed ? ' dismissed' : ''}${isSelected ? ' selected' : ''}${idx === App.state.focusedResultIdx ? ' keyboard-focused' : ''}`;
+    card.dataset.id = result.id;
+    card.tabIndex = idx === activeIdx ? 0 : -1;
+    card.draggable = true;
+
+    const initial = (result.channel || '?').trim().charAt(0).toUpperCase() || '?';
+    const metaParts = [
+      result.channel ? escapeHtml(result.channel) : '',
+      result.views ? `${escapeHtml(formatNumber(result.views))} views` : '',
+      result.publishedDate ? escapeHtml(result.publishedDate) : ''
+    ].filter(Boolean).join(' · ');
 
     card.innerHTML = `
-      <button type="button" class="result-thumb" title="Preview video inline" aria-label="Preview ${escapeHtml(result.title)}">
-        <img src="${escapeHtml(result.thumbnail)}" alt="" loading="lazy" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 192 108%22><rect width=%22192%22 height=%22108%22 fill=%22%231c2036%22/><text x=%2296%22 y=%2258%22 text-anchor=%22middle%22 fill=%22%238f99b8%22 font-size=%2213%22 font-family=%22sans-serif%22>No preview</text></svg>'">
-        <span class="thumb-play-badge" aria-hidden="true"><span class="thumb-play-circle"><svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg></span></span>
+      <div class="result-thumb-wrap">
+        <button type="button" class="card-select-check" role="checkbox" aria-checked="${isSelected}" aria-label="Select ${escapeHtml(result.title)}">
+          ${isSelected ? '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
+        </button>
+        ${isKept ? '<span class="kept-glass-badge">✓ Kept</span>' : ''}
+        ${this.isRecentVideo(result.publishedDate) ? '<span class="new-badge">New</span>' : ''}
+        <button type="button" class="result-thumb" title="Preview video inline" aria-label="Preview ${escapeHtml(result.title)}">
+          <img src="${escapeHtml(result.thumbnail)}" alt="" loading="lazy" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 320 180%22><rect width=%22320%22 height=%22180%22 fill=%22%231c2036%22/><text x=%22160%22 y=%2295%22 text-anchor=%22middle%22 fill=%22%238f99b8%22 font-size=%2214%22 font-family=%22sans-serif%22>No preview</text></svg>'">
+          <span class="thumb-play-badge" aria-hidden="true"><span class="thumb-play-circle"><svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg></span></span>
+        </button>
         ${result.duration ? `<span class="result-duration">${escapeHtml(result.duration)}</span>` : ''}
-      </button>
-      <div class="result-info">
-        <div class="result-title-row">
-          <a href="${escapeHtml(result.url)}" target="_blank" rel="noopener noreferrer" class="result-title" title="${escapeHtml(result.title)}">${highlightText(result.title, App.state.lastSearchTerms)}</a>
-        </div>
-        <div class="result-meta">
-          ${result.channel ? `<span class="result-channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>${escapeHtml(result.channel)}</span>` : ''}
-          ${stats}
-        </div>
-        ${result.snippet ? `<div class="result-snippet">${highlightText(result.snippet, App.state.lastSearchTerms)}</div>` : ''}
-        <div class="result-url">${escapeHtml(result.url)}</div>
       </div>
-      <div class="result-actions">
-        <button type="button" class="btn btn-green btn-keep${isKept ? ' active-state' : ''}" aria-pressed="${isKept}" title="${isKept ? 'Click to unmark as kept' : 'Keep this video'}">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>${isKept ? 'Kept' : 'Keep'}
-        </button>
-        <button type="button" class="btn btn-rose btn-dismiss" aria-pressed="${isDismissed}" title="${isDismissed ? 'Restore video' : 'Dismiss this video'}">
-          <svg viewBox="0 0 24 24" aria-hidden="true">${isDismissed ? '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 102.13-9.36L1 10"/>' : '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'}</svg>${isDismissed ? 'Restore' : 'Dismiss'}
-        </button>
-        <div class="result-action-row">
+      <div class="result-info">
+        <a href="${escapeHtml(result.url)}" target="_blank" rel="noopener noreferrer" class="result-title" title="${escapeHtml(result.title)}">${highlightText(result.title, App.state.lastSearchTerms)}</a>
+        <div class="result-meta">
+          <span class="channel-avatar" aria-hidden="true">${escapeHtml(initial)}</span>
+          <span>${metaParts}</span>
+        </div>
+        <div class="result-hover-actions">
+          <button type="button" class="btn-icon btn-keep${isKept ? ' active' : ''}" aria-pressed="${isKept}" title="${isKept ? 'Unmark kept' : 'Keep'}" aria-label="Keep video">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+          </button>
+          <button type="button" class="btn-icon btn-dismiss${isDismissed ? ' active' : ''}" aria-pressed="${isDismissed}" title="${isDismissed ? 'Restore' : 'Hide'}" aria-label="Hide video">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
           <button type="button" class="btn-icon btn-copy-one" title="Copy video URL" aria-label="Copy video URL">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
           </button>
@@ -1486,6 +1568,13 @@ const ResultsManager = {
         </div>
       </div>`;
 
+    card.addEventListener('dragstart', e => {
+      e.dataTransfer?.setData('text/plain', result.id);
+    });
+    card.querySelector('.card-select-check').addEventListener('click', e => {
+      e.stopPropagation();
+      this.toggleSelect(result.id, idx, e.shiftKey, visible);
+    });
     card.querySelector('.result-thumb').addEventListener('click', () => VideoPreview.open(result));
     card.querySelector('.btn-keep').addEventListener('click', () => {
       this.setKept(result.id, result.kept === true ? null : true);
@@ -1547,6 +1636,7 @@ const ResultsManager = {
     const kept = App.state.results.filter(r => r.kept === true).length;
     const pending = App.state.results.filter(r => r.kept === null).length;
     const dismissed = App.state.results.filter(r => r.kept === false).length;
+    const selectedCount = App.state.selected.size;
 
     if ($('count-all')) $('count-all').textContent = total;
     if ($('count-kept')) $('count-kept').textContent = kept;
@@ -1555,16 +1645,74 @@ const ResultsManager = {
 
     const el = $('results-stats');
     if (el) {
-      el.innerHTML = total
-        ? `<strong>${total}</strong> total · <strong>${kept}</strong> kept · <strong>${pending}</strong> pending · <strong>${dismissed}</strong> dismissed`
-        : 'Run a search to see results.';
+      if (!total) {
+        el.textContent = 'Run a search to see results.';
+      } else {
+        const parts = [`<strong>${total}</strong> video${total !== 1 ? 's' : ''}`];
+        const b = App.state.lastRuleBreakdown;
+        if (b?.droppedBy) {
+          const d = b.droppedBy;
+          if (d.negative) parts.push(`${d.negative} hidden by your NOT rule`);
+          if (d.xand) parts.push(`${d.xand} by XAND`);
+          if (d.xor) parts.push(`${d.xor} by XOR`);
+          if (d.date) parts.push(`${d.date} by date`);
+        }
+        if (kept) parts.push(`<strong>${kept}</strong> kept`);
+        if (selectedCount) parts.push(`<strong>${selectedCount}</strong> selected`);
+        el.innerHTML = parts.join(' · ');
+      }
     }
 
     if ($('keep-all-btn')) $('keep-all-btn').disabled = total === 0;
     if ($('dismiss-all-btn')) $('dismiss-all-btn').disabled = total === 0;
     if ($('copy-urls-btn')) $('copy-urls-btn').disabled = kept === 0;
-    if ($('save-to-list-btn')) $('save-to-list-btn').disabled = kept === 0;
+    if ($('save-to-list-btn')) $('save-to-list-btn').disabled = kept === 0 && selectedCount === 0;
     if ($('export-kept-count')) $('export-kept-count').textContent = kept ? `(${kept})` : '';
+
+    this.updateSelectionBar();
+  },
+
+  updateSelectionBar() {
+    const bar = $('selection-bar');
+    const visible = this.getVisibleResults();
+    const selAll = $('select-all-results');
+    if (selAll) {
+      const visSel = visible.filter(r => App.state.selected.has(r.id)).length;
+      selAll.checked = visible.length > 0 && visSel === visible.length;
+      selAll.indeterminate = visSel > 0 && visSel < visible.length;
+    }
+    if (!bar) return;
+
+    const selectedItems = App.state.results.filter(r => App.state.selected.has(r.id));
+    if (!selectedItems.length) {
+      bar.hidden = true;
+      return;
+    }
+    bar.hidden = false;
+    $('selection-count').textContent = `${selectedItems.length} selected`;
+    $('sel-active-list-name').textContent = CollectionTray.getActiveListName() || 'New List';
+    const thumbs = $('selection-thumbs');
+    if (thumbs) {
+      thumbs.innerHTML = selectedItems.slice(0, 3).map(i => `<img src="${escapeHtml(i.thumbnail)}" alt="">`).join('');
+    }
+  },
+
+  clearSelection() {
+    if (!App.state.selected.size) return;
+    App.state.selected.clear();
+    this.render();
+    this.updateStats();
+  },
+
+  getActionItems() {
+    if (App.state.selected.size > 0) {
+      return App.state.results.filter(r => App.state.selected.has(r.id));
+    }
+    const visible = this.getVisibleResults();
+    if (App.state.focusedResultIdx >= 0 && App.state.focusedResultIdx < visible.length) {
+      return [visible[App.state.focusedResultIdx]];
+    }
+    return [];
   },
 
   updateBadge() {
@@ -1589,24 +1737,43 @@ const ResultsManager = {
 
     if (key === 'j') {
       App.state.focusedResultIdx = Math.min(visible.length - 1, App.state.focusedResultIdx + 1);
-      this.syncFocusHighlight();
+      this.syncFocusHighlight(true);
     } else if (key === 'k') {
       App.state.focusedResultIdx = Math.max(0, App.state.focusedResultIdx - 1);
-      this.syncFocusHighlight();
+      this.syncFocusHighlight(true);
+    } else if (key === ' ') {
+      const idx = App.state.focusedResultIdx >= 0 ? App.state.focusedResultIdx : 0;
+      if (visible[idx]) this.toggleSelect(visible[idx].id, idx, false, visible);
+    } else if (key === 'a') {
+      const items = this.getActionItems();
+      if (items.length) CollectionTray.addItemsToActive(items);
+    } else if (key === 'x' || key === 'd') {
+      const items = this.getActionItems();
+      items.forEach(item => { item.kept = false; });
+      if (items.length) {
+        App.state.selected.clear();
+        this.render();
+        this.updateBadge();
+      }
     } else if (App.state.focusedResultIdx >= 0 && App.state.focusedResultIdx < visible.length) {
       const target = visible[App.state.focusedResultIdx];
-      if (key === 'a') this.setKept(target.id, true);
-      else if (key === 'x' || key === 'd') this.setKept(target.id, false, true);
-      else if (key === 'p') VideoPreview.open(target);
+      if (key === 'p') VideoPreview.open(target);
       else if (key === 'o') window.open(target.url, '_blank', 'noopener,noreferrer');
     }
   },
 
-  syncFocusHighlight() {
+  syncFocusHighlight(moveRealFocus = false) {
     const cards = $$('#results-grid .result-card');
-    cards.forEach((c, i) => c.classList.toggle('keyboard-focused', i === App.state.focusedResultIdx));
+    cards.forEach((c, i) => {
+      const active = i === App.state.focusedResultIdx;
+      c.classList.toggle('keyboard-focused', active);
+      c.tabIndex = active ? 0 : -1;
+    });
     const focused = cards[App.state.focusedResultIdx];
-    focused?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (focused) {
+      if (moveRealFocus) focused.focus({ preventScroll: true });
+      focused.scrollIntoView({ block: 'nearest' });
+    }
   }
 };
 
@@ -1756,6 +1923,7 @@ const ListsManager = {
   save() {
     localStorage.setItem(this.STORAGE_KEY, JSON.stringify(App.state.lists));
     this.updateBadge();
+    if (typeof CollectionTray !== 'undefined') CollectionTray.render();
     apiFetch('/api/lists', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -2293,9 +2461,15 @@ const SettingsManager = {
     const hasApify = !!App.state.settings.apifyConfigured;
     const activeReady = engine === 'serpapi' ? hasSerp : hasApify;
 
-    // Sidebar status pill
+    // Sidebar status pill + Segmented engine dots
     const dot = $('footer-status-dot');
     const text = $('footer-status-text');
+    const serpDot = $('seg-serp-dot');
+    const apifyDot = $('seg-apify-dot');
+    if (serpDot) serpDot.className = `status-dot ${hasSerp && !(App.state.keyNeedsAttention && engine === 'serpapi') ? 'ready' : 'unset'}`;
+    if (apifyDot) apifyDot.className = `status-dot ${hasApify && !(App.state.keyNeedsAttention && engine === 'apify') ? 'ready' : 'unset'}`;
+    $$('[data-engine-btn]').forEach(btn => btn.classList.toggle('active', btn.dataset.engineBtn === engine));
+
     if (dot && text) {
       if (App.state.keyNeedsAttention) {
         dot.className = 'status-dot unset';
@@ -2422,6 +2596,193 @@ function setupEyeToggle(inputId, btnId, labelName) {
   });
 }
 
+// ── Collection Tray (Concept A) ───────────────────────
+const CollectionTray = {
+  _justAddedUrls: new Set(),
+
+  init() {
+    $('tray-collapse-btn')?.addEventListener('click', () => {
+      const app = $('app');
+      if (!app) return;
+      if (window.innerWidth < 1280) {
+        app.classList.toggle('tray-force-open');
+      } else {
+        app.classList.toggle('tray-collapsed');
+      }
+    });
+
+    $('tray-new-list-btn')?.addEventListener('click', () => {
+      $('create-list-name-input').value = '';
+      $('create-list-urls-input').value = '';
+      ModalManager.open('modal-create-list', $('create-list-name-input'));
+    });
+
+    $('tray-list-select')?.addEventListener('change', e => {
+      if (e.target.value === '__new__') {
+        $('tray-new-list-btn')?.click();
+        this.render();
+        return;
+      }
+      App.state.activeTrayList = e.target.value;
+      this.render();
+      ResultsManager.updateSelectionBar();
+    });
+
+    const dz = $('tray-drop-zone');
+    if (dz) {
+      dz.addEventListener('dragover', e => {
+        e.preventDefault();
+        dz.classList.add('drag-over');
+      });
+      dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
+      dz.addEventListener('drop', e => {
+        e.preventDefault();
+        dz.classList.remove('drag-over');
+        const id = e.dataTransfer?.getData('text/plain');
+        const items = App.state.selected.size > 0
+          ? App.state.results.filter(r => App.state.selected.has(r.id))
+          : App.state.results.filter(r => r.id === id);
+        if (items.length) this.addItemsToActive(items);
+      });
+      dz.addEventListener('click', () => {
+        const items = ResultsManager.getActionItems();
+        if (items.length) this.addItemsToActive(items);
+        else Toast.show('Select one or more videos first, then press A or click here.', 'info');
+      });
+    }
+
+    $$('[data-tray-format]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        App.state.trayExportFormat = btn.dataset.trayFormat;
+        $$('[data-tray-format]').forEach(b => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    $('tray-export-copy-btn')?.addEventListener('click', () => {
+      const items = this.getActiveItems();
+      if (!items.length) { Toast.show('Active list is empty.', 'warn'); return; }
+      ExportManager.items = items;
+      ExportManager.format = App.state.trayExportFormat;
+      copyToClipboard(ExportManager.formatContent());
+    });
+
+    $('tray-export-download-btn')?.addEventListener('click', () => {
+      const name = this.getActiveListName() || 'youtube-collection';
+      const items = this.getActiveItems();
+      if (!items.length) { Toast.show('Active list is empty.', 'warn'); return; }
+      ExportManager.items = items;
+      ExportManager.format = App.state.trayExportFormat;
+      ExportManager.sourceName = name.toLowerCase().replace(/[^a-z0-9-_]+/g, '-') || 'youtube-collection';
+      ExportManager.download();
+    });
+  },
+
+  getActiveListName() {
+    const names = Object.keys(App.state.lists);
+    if (App.state.activeTrayList && App.state.lists[App.state.activeTrayList]) {
+      return App.state.activeTrayList;
+    }
+    if (names.length) {
+      App.state.activeTrayList = names[0];
+      return names[0];
+    }
+    return '';
+  },
+
+  getActiveItems() {
+    const name = this.getActiveListName();
+    return name ? (App.state.lists[name] || []) : [];
+  },
+
+  flyThumbToMosaic(resultId) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const cardImg = document.querySelector(`.result-card[data-id="${CSS.escape(resultId)}"] .result-thumb img`);
+    const mosaic = $('tray-mosaic');
+    if (!cardImg || !mosaic) return;
+    const srcRect = cardImg.getBoundingClientRect();
+    const dstRect = mosaic.getBoundingClientRect();
+    if (!srcRect.width || !dstRect.width) return;
+
+    const ghost = document.createElement('img');
+    ghost.src = cardImg.src;
+    ghost.className = 'fly-thumb-ghost';
+    ghost.style.left = `${srcRect.left}px`;
+    ghost.style.top = `${srcRect.top}px`;
+    ghost.style.width = `${srcRect.width}px`;
+    ghost.style.height = `${srcRect.height}px`;
+    document.body.appendChild(ghost);
+
+    requestAnimationFrame(() => {
+      const dx = dstRect.left + dstRect.width / 2 - (srcRect.left + srcRect.width / 2);
+      const dy = dstRect.top + dstRect.height / 2 - (srcRect.top + srcRect.height / 2);
+      ghost.style.transform = `translate(${dx}px, ${dy}px) scale(0.35)`;
+      ghost.style.opacity = '0';
+    });
+    setTimeout(() => ghost.remove(), 340);
+  },
+
+  addItemsToActive(items) {
+    if (!items.length) return;
+    let name = this.getActiveListName();
+    if (!name) {
+      name = App.state.baseQuery.trim() || 'Saved Picks';
+      ListsManager.createList(name);
+      App.state.activeTrayList = name;
+    }
+    const added = ListsManager.addItems(name, items);
+    items.forEach(i => {
+      i.kept = true;
+      this._justAddedUrls.add(i.url);
+    });
+    this.flyThumbToMosaic(items[0].id);
+    App.state.selected.clear();
+    ResultsManager.render();
+    ResultsManager.updateBadge();
+    this.render();
+    setTimeout(() => {
+      this._justAddedUrls.clear();
+      this.render();
+    }, 1200);
+    const dupes = items.length - added;
+    Toast.show(
+      `Added ${added} video${added !== 1 ? 's' : ''} to "${name}"${dupes > 0 ? ` (${dupes} already in list)` : ''}.`,
+      'success'
+    );
+  },
+
+  render() {
+    const sel = $('tray-list-select');
+    const mosaic = $('tray-mosaic');
+    const recent = $('tray-recent-items');
+    const expLabel = $('tray-export-count');
+    if (!sel || !mosaic || !recent) return;
+
+    const names = Object.keys(App.state.lists);
+    const active = this.getActiveListName();
+    sel.innerHTML = names.length
+      ? names.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)} (${App.state.lists[n].length})</option>`).join('') +
+        `<option value="__new__">+ Create new list…</option>`
+      : `<option value="">No lists yet — click + New</option>`;
+    if (active) sel.value = active;
+
+    const items = this.getActiveItems();
+    if (expLabel) expLabel.textContent = `EXPORT ${items.length} VIDEO${items.length !== 1 ? 'S' : ''}`;
+
+    const latestAll = [...items].reverse();
+    const thumbs = latestAll.slice(0, 3);
+    mosaic.innerHTML = thumbs.length
+      ? thumbs.map((i, idx) => `<img class="${idx === 0 ? 'mosaic-main' : ''}" src="${escapeHtml(i.thumbnail || thumbFromUrl(i.url) || '')}" alt="">`).join('')
+      : '<div class="tray-mosaic-empty">Add videos to preview mosaic</div>';
+
+    const latest = latestAll.slice(0, 5);
+    recent.innerHTML = latest.map(item => `
+      <div class="tray-item${this._justAddedUrls.has(item.url) ? ' just-added' : ''}">
+        <img src="${escapeHtml(item.thumbnail || thumbFromUrl(item.url) || '')}" alt="" loading="lazy">
+        <span class="tray-item-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title || item.url)}</span>
+      </div>`).join('');
+  }
+};
+
 // ── Initialization ─────────────────────────────────────
 document.addEventListener('DOMContentLoaded', async () => {
   ThemeManager.init();
@@ -2433,6 +2794,82 @@ document.addEventListener('DOMContentLoaded', async () => {
   VideoPreview.init();
   ResultsManager.init();
   ListsManager.init();
+  CollectionTray.init();
+
+  // Concept A: Desk mode default + Composer Popover + Segmented Controls + Selection Bar
+  $('main-content')?.classList.add('desk-active');
+
+  $('focus-search-btn')?.addEventListener('click', () => $('base-query-input')?.focus());
+  $('desk-shortcuts-btn')?.addEventListener('click', () => ModalManager.open('modal-help'));
+
+  const ruleBtn = $('composer-add-rule-btn');
+  const rulePop = $('rule-popover');
+  ruleBtn?.addEventListener('click', () => {
+    if (!rulePop) return;
+    const open = rulePop.hidden;
+    rulePop.hidden = !open;
+    ruleBtn.setAttribute('aria-expanded', String(open));
+    if (open) $('tag-input-and')?.focus();
+  });
+  $('rule-popover-close')?.addEventListener('click', () => {
+    if (rulePop) rulePop.hidden = true;
+    ruleBtn?.setAttribute('aria-expanded', 'false');
+  });
+
+  $('show-syntax-btn')?.addEventListener('click', () => {
+    const row = $('syntax-row');
+    if (!row) return;
+    row.hidden = !row.hidden;
+    $('show-syntax-btn').textContent = row.hidden ? 'Show syntax' : 'Hide syntax';
+  });
+
+  $$('[data-engine-btn]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const eng = btn.dataset.engineBtn;
+      App.state.apiEngine = eng;
+      if ($('api-engine-select')) $('api-engine-select').value = eng;
+      SettingsManager.updateReadinessUI();
+    });
+  });
+
+  $$('[data-date-btn]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const val = btn.dataset.dateBtn;
+      App.state.dateRange = val;
+      if ($('date-range-select')) $('date-range-select').value = val;
+      $$('[data-date-btn]').forEach(b => b.classList.toggle('active', b === btn));
+      if ($('custom-date-range')) $('custom-date-range').hidden = val !== 'custom';
+      QueryBuilder.updatePreview();
+    });
+  });
+
+  $('select-all-results')?.addEventListener('change', e => {
+    const visible = ResultsManager.getVisibleResults();
+    if (e.target.checked) visible.forEach(r => App.state.selected.add(r.id));
+    else visible.forEach(r => App.state.selected.delete(r.id));
+    ResultsManager.render();
+  });
+  $('sel-add-btn')?.addEventListener('click', () => {
+    const items = ResultsManager.getActionItems();
+    if (items.length) CollectionTray.addItemsToActive(items);
+  });
+  $('sel-keep-btn')?.addEventListener('click', () => {
+    ResultsManager.getActionItems().forEach(i => { i.kept = true; });
+    App.state.selected.clear();
+    ResultsManager.render();
+    ResultsManager.updateBadge();
+  });
+  $('sel-hide-btn')?.addEventListener('click', () => {
+    ResultsManager.getActionItems().forEach(i => { i.kept = false; });
+    App.state.selected.clear();
+    ResultsManager.render();
+    ResultsManager.updateBadge();
+  });
+  $('sel-copy-btn')?.addEventListener('click', () => {
+    const urls = ResultsManager.getActionItems().map(i => i.url).join('\n');
+    if (urls) copyToClipboard(urls);
+  });
+  $('sel-clear-btn')?.addEventListener('click', () => ResultsManager.clearSelection());
 
   // Base query input & Enter-to-search
   const baseInput = $('base-query-input');
@@ -2584,11 +3021,20 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
       if (ModalManager.closeTop()) return;
+      if ($('rule-popover') && !$('rule-popover').hidden) {
+        $('rule-popover').hidden = true;
+        $('composer-add-rule-btn')?.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      if (App.state.selected.size > 0) {
+        ResultsManager.clearSelection();
+        return;
+      }
       if (App.state.activeAbortController) APIManager.cancelActive();
       return;
     }
 
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && App.state.panel === 'search' && !ModalManager.stack.length) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && (App.state.panel === 'search' || App.state.panel === 'results') && !ModalManager.stack.length) {
       e.preventDefault();
       APIManager.search();
       return;
@@ -2596,7 +3042,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (ModalManager.stack.length || isEditableElement(document.activeElement)) return;
 
-    if (e.key === '?') {
+    if (e.key === '/') {
+      e.preventDefault();
+      $('base-query-input')?.focus();
+    } else if (e.key === '?') {
       e.preventDefault();
       ModalManager.open('modal-help');
     } else if (e.key === '1') {
@@ -2607,9 +3056,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       Nav.go('lists');
     } else if (e.key === '4') {
       Nav.go('settings');
-    } else if (App.state.panel === 'results') {
+    } else if (App.state.panel === 'results' || App.state.panel === 'search') {
       const lower = e.key.toLowerCase();
-      if (['j', 'k', 'a', 'x', 'd', 'p', 'o'].includes(lower)) {
+      if (e.key === ' ') {
+        e.preventDefault();
+        ResultsManager.handleKeyboard(' ');
+      } else if (['j', 'k', 'a', 'x', 'd', 'p', 'o'].includes(lower)) {
         e.preventDefault();
         ResultsManager.handleKeyboard(lower);
       }
@@ -2622,4 +3074,5 @@ document.addEventListener('DOMContentLoaded', async () => {
   await SettingsManager.init();
   QueryBuilder.updatePreview();
   ResultsManager.render();
+  CollectionTray.render();
 });

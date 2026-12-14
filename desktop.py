@@ -35,9 +35,9 @@ def main():
         webview.create_window(
             title='YouTube Advanced Search Pro',
             url=url,
-            width=1280,
-            height=850,
-            min_size=(900, 600)
+            width=1440,
+            height=900,
+            min_size=(1100, 700)
         )
         webview.start(private_mode=False, storage_path=storage_dir)
     except Exception as e:
