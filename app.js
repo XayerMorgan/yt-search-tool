@@ -19,9 +19,13 @@ const App = {
     dateRange: 'any',
     dateAfter: '',
     dateBefore: '',
-    autoKeep: true,
+    autoKeep: false,
     lastQuerySummary: '',
     lastSearchTerms: [],
+    hasSearched: false,
+    keyNeedsAttention: false,
+    lastError: null,
+    lastRuleBreakdown: null,
     results: [],
     resultsFilter: 'all', // all | kept | pending | dismissed
     resultsSearch: '',
@@ -34,19 +38,33 @@ const App = {
     lastSavedList: '',
     history: [],
     settings: {
-      serpApiKey: '',
-      apifyToken: '',
+      serpConfigured: false,
+      apifyConfigured: false,
       apifyActorId: 'streamers/youtube-scraper'
     },
     prefs: {
       defaultEngine: 'serpapi',
       defaultMaxResults: 20,
-      defaultAutoKeep: true
+      defaultAutoKeep: false
     },
     serverOnline: false,
     activeAbortController: null
   }
 };
+
+function getAppToken() {
+  return document.querySelector('meta[name="app-token"]')?.content || '';
+}
+
+async function apiFetch(url, options = {}) {
+  const method = (options.method || 'GET').toUpperCase();
+  const headers = new Headers(options.headers || {});
+  if (method === 'POST' || method === 'PUT') {
+    const token = getAppToken();
+    if (token) headers.set('X-App-Token', token);
+  }
+  return fetch(url, { ...options, method, headers });
+}
 
 // ── Utilities ──────────────────────────────────────────
 const $ = id => document.getElementById(id);
@@ -102,7 +120,8 @@ function highlightText(text, terms) {
     .map(t => escapeHtml(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
     .join('|');
   try {
-    return safe.replace(new RegExp(`(${pattern})`, 'gi'), '<mark class="hl">$1</mark>');
+    const regex = new RegExp(`(^|[^\\p{L}\\p{N}])(${pattern})(?=[^\\p{L}\\p{N}]|$)`, 'giu');
+    return safe.replace(regex, '$1<mark class="hl">$2</mark>');
   } catch {
     return safe;
   }
@@ -241,6 +260,25 @@ const ModalManager = {
       overlay.addEventListener('click', e => {
         if (e.target === overlay) this.close(overlay.id);
       });
+    });
+
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Tab' || !this.stack.length) return;
+      const modal = $(this.stack[this.stack.length - 1]);
+      if (!modal) return;
+      const focusables = [...modal.querySelectorAll(
+        'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )].filter(el => el.offsetParent !== null);
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     });
   }
 };
@@ -476,29 +514,59 @@ const QueryBuilder = {
     }
   },
 
-  getDateClauses() {
-    const clauses = [];
-    const dateRange = App.state.dateRange;
-    if (dateRange === 'any') return clauses;
+  _readsTimer: null,
 
+  getDateBounds() {
+    const dateRange = App.state.dateRange;
+    if (dateRange === 'any') return { after: null, before: null, label: '' };
     if (dateRange === 'custom') {
-      if (App.state.dateAfter) clauses.push(`after:${App.state.dateAfter}`);
-      if (App.state.dateBefore) clauses.push(`before:${App.state.dateBefore}`);
-    } else {
-      const d = new Date();
-      if (dateRange === '24h') d.setDate(d.getDate() - 1);
-      else if (dateRange === '3d') d.setDate(d.getDate() - 3);
-      else if (dateRange === '1w') d.setDate(d.getDate() - 7);
-      else if (dateRange === '1m') d.setMonth(d.getMonth() - 1);
-      else if (dateRange === '3m') d.setMonth(d.getMonth() - 3);
-      else if (dateRange === '6m') d.setMonth(d.getMonth() - 6);
-      else if (dateRange === '1y') d.setFullYear(d.getFullYear() - 1);
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, '0');
-      const dd = String(d.getDate()).padStart(2, '0');
-      clauses.push(`after:${yyyy}-${mm}-${dd}`);
+      const after = App.state.dateAfter ? new Date(App.state.dateAfter + 'T00:00:00') : null;
+      const before = App.state.dateBefore ? new Date(App.state.dateBefore + 'T23:59:59') : null;
+      const parts = [];
+      if (App.state.dateAfter) parts.push(`after ${App.state.dateAfter}`);
+      if (App.state.dateBefore) parts.push(`before ${App.state.dateBefore}`);
+      return { after, before, label: parts.join(' and ') };
     }
-    return clauses;
+    const d = new Date();
+    const labels = {
+      '24h': 'last 24 hours',
+      '3d': 'last 3 days',
+      '1w': 'past week',
+      '1m': 'past month',
+      '3m': 'past 3 months',
+      '6m': 'past 6 months',
+      '1y': 'past year'
+    };
+    if (dateRange === '24h') d.setDate(d.getDate() - 1);
+    else if (dateRange === '3d') d.setDate(d.getDate() - 3);
+    else if (dateRange === '1w') d.setDate(d.getDate() - 7);
+    else if (dateRange === '1m') d.setMonth(d.getMonth() - 1);
+    else if (dateRange === '3m') d.setMonth(d.getMonth() - 3);
+    else if (dateRange === '6m') d.setMonth(d.getMonth() - 6);
+    else if (dateRange === '1y') d.setFullYear(d.getFullYear() - 1);
+    return { after: d, before: null, label: labels[dateRange] || '' };
+  },
+
+  parsePublishedDate(str) {
+    if (!str) return null;
+    const s = String(str).trim();
+    if (!s) return null;
+    const rel = s.match(/(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago/i);
+    if (rel) {
+      const n = parseInt(rel[1], 10);
+      const unit = rel[2].toLowerCase();
+      const d = new Date();
+      if (unit === 'second') d.setSeconds(d.getSeconds() - n);
+      else if (unit === 'minute') d.setMinutes(d.getMinutes() - n);
+      else if (unit === 'hour') d.setHours(d.getHours() - n);
+      else if (unit === 'day') d.setDate(d.getDate() - n);
+      else if (unit === 'week') d.setDate(d.getDate() - n * 7);
+      else if (unit === 'month') d.setMonth(d.getMonth() - n);
+      else if (unit === 'year') d.setFullYear(d.getFullYear() - n);
+      return d;
+    }
+    const parsed = new Date(s);
+    return isNaN(parsed.getTime()) ? null : parsed;
   },
 
   validateDates() {
@@ -524,16 +592,17 @@ const QueryBuilder = {
     if (terms.and.length) {
       segs.push({ type: 'and', text: terms.and.map(t => `"${t}"`).join(' ') });
     }
-    if (terms.xand.length) {
-      segs.push({ type: 'xand', text: terms.xand.map(t => `"${t}"`).join(' ') });
-    }
     if (terms.or.length) {
-      const orStr = terms.or.length === 1 ? `"${terms.or[0]}"` : `(${terms.or.map(t => `"${t}"`).join(' OR ')})`;
-      segs.push({ type: 'or', text: segs.length > 0 ? `OR ${orStr}` : orStr });
+      const orStr = terms.or.length === 1
+        ? `"${terms.or[0]}"`
+        : `(${terms.or.map(t => `"${t}"`).join(' OR ')})`;
+      segs.push({ type: 'or', text: orStr });
     }
     if (terms.xor.length) {
-      const xorStr = terms.xor.length === 1 ? `"${terms.xor[0]}"` : `(${terms.xor.map(t => `"${t}"`).join(' OR ')})`;
-      segs.push({ type: 'xor', text: segs.length > 0 ? `OR ${xorStr}` : xorStr });
+      const xorStr = terms.xor.length === 1
+        ? `"${terms.xor[0]}"`
+        : `(${terms.xor.map(t => `"${t}"`).join(' OR ')})`;
+      segs.push({ type: 'xor', text: xorStr });
     }
     if (terms.negative.length) {
       segs.push({
@@ -541,16 +610,42 @@ const QueryBuilder = {
         text: terms.negative.map(t => `-${t.includes(' ') ? `"${t}"` : t}`).join(' ')
       });
     }
-    const dateClauses = this.getDateClauses();
-    if (dateClauses.length && segs.length > 0) {
-      segs.push({ type: 'date', text: dateClauses.join(' ') });
-    }
     return segs;
   },
 
-  build(terms, includeDates = true) {
-    const segs = this.buildSegments(terms).filter(s => includeDates || s.type !== 'date');
-    return segs.map(s => s.text).join(' ').trim();
+  build(terms) {
+    return this.buildSegments(terms).map(s => s.text).join(' ').trim();
+  },
+
+  describe(terms) {
+    const base = App.state.baseQuery.trim();
+    const parts = [];
+    if (base) {
+      parts.push(`Videos about <b>${escapeHtml(base)}</b>`);
+    } else if (terms.and.length || terms.or.length || terms.xand.length || terms.xor.length || terms.negative.length) {
+      parts.push('Videos');
+    } else {
+      return '';
+    }
+
+    const must = [...terms.and, ...terms.xand];
+    if (must.length) {
+      parts.push(`that mention ${must.map(t => `<b class="m">${escapeHtml(t)}</b>`).join(' and ')}`);
+    }
+    if (terms.or.length) {
+      parts.push(`with ${terms.or.map(t => `<b class="a">${escapeHtml(t)}</b>`).join(' or ')}`);
+    }
+    if (terms.xor.length) {
+      parts.push(`matching exactly one of ${terms.xor.map(t => `<b class="x">${escapeHtml(t)}</b>`).join(' / ')}`);
+    }
+    if (terms.negative.length) {
+      parts.push(`without ${terms.negative.map(t => `<b class="n">${escapeHtml(t)}</b>`).join(' or ')}`);
+    }
+    const { label } = this.getDateBounds();
+    if (label) {
+      parts.push(`uploaded in the <b>${escapeHtml(label)}</b> (checked locally)`);
+    }
+    return parts.join(', ').replace(', that mention', ' that mention') + '.';
   },
 
   filter(results, terms) {
@@ -560,25 +655,53 @@ const QueryBuilder = {
       return regex.test(txt);
     };
 
-    return results.filter(r => {
+    const { after, before } = this.getDateBounds();
+    const droppedBy = { xand: 0, xor: 0, negative: 0, date: 0 };
+    let dateUnknownCount = 0;
+
+    const items = results.filter(r => {
       const txt = `${r.title} ${r.channel || ''} ${r.snippet || ''}`;
-      // XAND: strict client-side AND (distinct from YouTube-side AND)
-      if (terms.xand.length && !terms.xand.every(t => match(txt, t))) return false;
-      // XOR: strict client-side exclusive OR (exactly 1 match)
+      if (terms.xand.length && !terms.xand.every(t => match(txt, t))) {
+        droppedBy.xand++;
+        return false;
+      }
       if (terms.xor.length) {
         const hits = terms.xor.filter(t => match(txt, t)).length;
-        if (hits !== 1) return false;
+        if (hits !== 1) {
+          droppedBy.xor++;
+          return false;
+        }
       }
-      // NOT: exclude matching results locally as well
-      if (terms.negative.length && terms.negative.some(t => match(txt, t))) return false;
+      if (terms.negative.length && terms.negative.some(t => match(txt, t))) {
+        droppedBy.negative++;
+        return false;
+      }
+      if (after || before) {
+        const dt = this.parsePublishedDate(r.publishedDate);
+        if (!dt) {
+          dateUnknownCount++;
+        } else {
+          if (after && dt < after) {
+            droppedBy.date++;
+            return false;
+          }
+          if (before && dt > before) {
+            droppedBy.date++;
+            return false;
+          }
+        }
+      }
       return true;
     });
+
+    return { items, totalRaw: results.length, droppedBy, dateUnknownCount };
   },
 
   updatePreview() {
     this.validateDates();
     const segs = this.buildSegments(App.state.terms);
     const el = $('query-preview-text');
+    const readsEl = $('query-reads');
     const copyBtn = $('copy-query-btn');
     const metaEl = $('query-preview-meta');
     if (!el) return;
@@ -595,6 +718,20 @@ const QueryBuilder = {
       if (copyBtn) copyBtn.disabled = true;
     }
 
+    if (readsEl) {
+      const readsHtml = this.describe(App.state.terms);
+      clearTimeout(this._readsTimer);
+      this._readsTimer = setTimeout(() => {
+        if (readsHtml) {
+          readsEl.innerHTML = readsHtml;
+          readsEl.hidden = false;
+        } else {
+          readsEl.innerHTML = '';
+          readsEl.hidden = true;
+        }
+      }, 600);
+    }
+
     if (metaEl) {
       const pills = [];
       if (App.state.terms.xand.length) {
@@ -602,6 +739,9 @@ const QueryBuilder = {
       }
       if (App.state.terms.xor.length) {
         pills.push(`<span class="meta-pill orange">Local XOR: ${App.state.terms.xor.length}</span>`);
+      }
+      if (App.state.dateRange !== 'any') {
+        pills.push(`<span class="meta-pill">Local Date</span>`);
       }
       if (App.state.country !== 'any') pills.push(`<span class="meta-pill">GL: ${App.state.country.toUpperCase()}</span>`);
       if (App.state.language !== 'any') pills.push(`<span class="meta-pill">HL: ${App.state.language}</span>`);
@@ -616,6 +756,8 @@ const QueryBuilder = {
       baseQuery: preset.baseQuery,
       terms: preset.terms,
       dateRange: 'any',
+      dateAfter: '',
+      dateBefore: '',
       country: App.state.country,
       language: App.state.language
     });
@@ -638,6 +780,31 @@ const QueryBuilder = {
       if ($('date-range-select')) $('date-range-select').value = snap.dateRange;
       if ($('custom-date-range')) $('custom-date-range').hidden = snap.dateRange !== 'custom';
     }
+    if (typeof snap.dateAfter === 'string') {
+      App.state.dateAfter = snap.dateAfter;
+      if ($('date-after')) $('date-after').value = snap.dateAfter;
+    }
+    if (typeof snap.dateBefore === 'string') {
+      App.state.dateBefore = snap.dateBefore;
+      if ($('date-before')) $('date-before').value = snap.dateBefore;
+    }
+    if (snap.country) {
+      App.state.country = snap.country;
+      if ($('country-select')) $('country-select').value = snap.country;
+    }
+    if (snap.language) {
+      App.state.language = snap.language;
+      if ($('language-select')) $('language-select').value = snap.language;
+    }
+    if (snap.maxResults) {
+      App.state.maxResults = snap.maxResults;
+      if ($('max-results-input')) $('max-results-input').value = snap.maxResults;
+    }
+    if (snap.engine) {
+      App.state.apiEngine = snap.engine;
+      if ($('api-engine-select')) $('api-engine-select').value = snap.engine;
+      SettingsManager.updateReadinessUI();
+    }
     this.updatePreview();
   },
 
@@ -651,15 +818,26 @@ const QueryBuilder = {
     this.renderHistory();
   },
 
-  recordHistory(queryString) {
+  recordHistory(queryString, resultsSnapshot = null) {
     const entry = {
       label: queryString,
       baseQuery: App.state.baseQuery,
       terms: JSON.parse(JSON.stringify(App.state.terms)),
       dateRange: App.state.dateRange,
+      dateAfter: App.state.dateAfter,
+      dateBefore: App.state.dateBefore,
+      country: App.state.country,
+      language: App.state.language,
+      maxResults: App.state.maxResults,
+      engine: App.state.apiEngine,
+      results: Array.isArray(resultsSnapshot) ? resultsSnapshot.slice(0, 50) : null,
       ts: Date.now()
     };
     App.state.history = [entry, ...App.state.history.filter(h => h.label !== queryString)].slice(0, 8);
+    // Keep stored result snapshots only on the 5 most recent entries
+    App.state.history.forEach((h, idx) => {
+      if (idx >= 5) delete h.results;
+    });
     localStorage.setItem(this.HISTORY_KEY, JSON.stringify(App.state.history));
     this.renderHistory();
   },
@@ -681,6 +859,28 @@ const QueryBuilder = {
     }
     bar.hidden = false;
     list.innerHTML = '';
+
+    const withResults = App.state.history.find(h => Array.isArray(h.results) && h.results.length > 0);
+    if (withResults) {
+      const prevBtn = document.createElement('button');
+      prevBtn.type = 'button';
+      prevBtn.className = 'quick-chip';
+      prevBtn.textContent = `Previous results (${withResults.results.length})`;
+      prevBtn.title = `Restore saved results for: ${withResults.label}`;
+      prevBtn.addEventListener('click', () => {
+        this.loadSnapshot(withResults);
+        App.state.results = JSON.parse(JSON.stringify(withResults.results));
+        App.state.hasSearched = true;
+        App.state.lastQuerySummary = withResults.label;
+        ResultsManager.setFilterTab('all', false);
+        Nav.go('results');
+        ResultsManager.render();
+        ResultsManager.updateBadge();
+        Toast.show('Restored previous results.', 'info', 2200);
+      });
+      list.appendChild(prevBtn);
+    }
+
     App.state.history.forEach(item => {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -728,6 +928,30 @@ const LoadingOverlay = {
 
 // ── API Manager ────────────────────────────────────────
 const APIManager = {
+  mapError(errPayload, status, engineLabel) {
+    const kind = errPayload?.kind || (status === 401 || status === 403 ? 'auth' : status === 402 ? 'quota' : status === 429 ? 'rate' : status >= 500 ? 'upstream' : 'network');
+    let title = `${engineLabel} request failed`;
+    let message = errPayload?.message || `HTTP ${status || 'error'}`;
+    if (kind === 'auth') {
+      title = `${engineLabel} rejected the key`;
+      message = errPayload?.message || `Your ${engineLabel} key was rejected or is missing.`;
+    } else if (kind === 'quota') {
+      title = `${engineLabel} monthly limit reached`;
+    } else if (kind === 'rate') {
+      title = 'Too many requests, try again in a minute';
+    } else if (kind === 'network') {
+      title = "Can't reach the local server";
+      message = 'Make sure python3 server.py is running on 127.0.0.1:8042.';
+    }
+    return {
+      kind,
+      status: status || 0,
+      title,
+      message,
+      details: errPayload?.details || errPayload?.message || ''
+    };
+  },
+
   async search() {
     TagInputs.commitAllPending();
 
@@ -737,47 +961,60 @@ const APIManager = {
     }
 
     const terms = App.state.terms;
-    const rawQuery = QueryBuilder.build(terms, true);
+    const rawQuery = QueryBuilder.build(terms);
     if (!rawQuery) {
       Toast.show('Enter a base query or add at least one search term.', 'warn');
       $('base-query-input')?.focus();
       return;
     }
 
-    SettingsManager.syncKeysFromInputs();
-
     const engine = App.state.apiEngine;
-    const { serpApiKey, apifyToken, apifyActorId } = App.state.settings;
-
-    if (engine === 'serpapi' && !serpApiKey) {
-      Toast.show('SerpAPI key is not configured yet.', 'error', 4500, {
-        label: 'Open Settings',
-        onClick: () => Nav.go('settings')
-      });
-      return;
-    }
-    if (engine === 'apify' && !apifyToken) {
-      Toast.show('Apify API token is not configured yet.', 'error', 4500, {
-        label: 'Open Settings',
-        onClick: () => Nav.go('settings')
-      });
-      return;
-    }
-
+    const engineLabel = engine === 'serpapi' ? 'SerpAPI' : 'Apify';
     if ($('error-log-container')) $('error-log-container').hidden = true;
+    App.state.lastError = null;
+    App.state.lastRuleBreakdown = null;
 
     const controller = new AbortController();
     App.state.activeAbortController = controller;
-    const engineLabel = engine === 'serpapi' ? 'SerpAPI' : 'Apify';
     LoadingOverlay.show(`Searching YouTube via ${engineLabel}…`);
 
     try {
-      const raw = await (engine === 'serpapi'
-        ? this.searchSerpAPI(rawQuery, controller.signal)
-        : this.searchApify(rawQuery, apifyToken, apifyActorId, controller.signal));
+      const res = await apiFetch('/api/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          engine,
+          query: rawQuery,
+          gl: App.state.country,
+          hl: App.state.language,
+          max: App.state.maxResults
+        }),
+        signal: controller.signal
+      });
 
-      const filtered = QueryBuilder.filter(raw, terms);
-      const finalResults = filtered.slice(0, App.state.maxResults);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.error) {
+        const mapped = this.mapError(data.error, res.status, engineLabel);
+        if (mapped.kind === 'auth') {
+          App.state.keyNeedsAttention = true;
+          SettingsManager.updateReadinessUI();
+        }
+        App.state.lastError = mapped;
+        App.state.hasSearched = true;
+        LoadingOverlay.hide();
+        App.state.activeAbortController = null;
+        Nav.go('results');
+        ResultsManager.render();
+        Toast.show(mapped.title, 'error', 5000);
+        return;
+      }
+
+      App.state.keyNeedsAttention = false;
+      SettingsManager.updateReadinessUI();
+
+      const raw = Array.isArray(data.raw) ? data.raw : [];
+      const filterRes = QueryBuilder.filter(raw, terms);
+      const finalResults = filterRes.items.slice(0, App.state.maxResults);
 
       finalResults.forEach((r, idx) => {
         r.kept = App.state.autoKeep ? true : null;
@@ -785,34 +1022,44 @@ const APIManager = {
       });
 
       App.state.results = finalResults;
+      App.state.hasSearched = true;
+      App.state.lastRuleBreakdown = {
+        totalRaw: filterRes.totalRaw,
+        droppedBy: filterRes.droppedBy,
+        dateUnknownCount: filterRes.dateUnknownCount
+      };
       App.state.resultsFilter = 'all';
       App.state.resultsSearch = '';
       App.state.focusedResultIdx = -1;
       App.state.lastQuerySummary = rawQuery;
       App.state.lastSearchTerms = [
-        ...App.state.baseQuery.trim().split(/\s+/).filter(Boolean),
         ...terms.and,
         ...terms.xand,
         ...terms.or,
         ...terms.xor
       ];
 
-      QueryBuilder.recordHistory(rawQuery);
+      QueryBuilder.recordHistory(rawQuery, finalResults);
       LoadingOverlay.hide();
       App.state.activeAbortController = null;
 
       if ($('results-filter-input')) $('results-filter-input').value = '';
       if ($('results-query-subtitle')) {
-        const dropped = raw.length - filtered.length;
+        const dropped = raw.length - filterRes.items.length;
         const filterNote = dropped > 0 ? ` · ${dropped} filtered locally` : '';
-        $('results-query-subtitle').textContent = `Query: ${rawQuery} (${engineLabel}${filterNote})`;
+        const unkNote = filterRes.dateUnknownCount > 0 ? ` · ${filterRes.dateUnknownCount} date unknown` : '';
+        $('results-query-subtitle').textContent = `Query: ${rawQuery} (${engineLabel}${filterNote}${unkNote})`;
       }
 
       ResultsManager.setFilterTab('all', false);
       Nav.go('results');
       ResultsManager.render();
       ResultsManager.updateBadge();
-      Toast.show(`Found ${finalResults.length} video${finalResults.length !== 1 ? 's' : ''} via ${engineLabel}.`, 'success');
+      if (finalResults.length === 0) {
+        Toast.show(`No videos matched all your rules (${raw.length} raw from ${engineLabel}).`, 'warn');
+      } else {
+        Toast.show(`Found ${finalResults.length} video${finalResults.length !== 1 ? 's' : ''} via ${engineLabel}.`, 'success');
+      }
     } catch (err) {
       LoadingOverlay.hide();
       App.state.activeAbortController = null;
@@ -822,20 +1069,10 @@ const APIManager = {
         return;
       }
 
-      console.error(err);
-      Toast.show(`Search failed: ${err.message}`, 'error', 5000);
-
-      const logContainer = $('error-log-container');
-      const logText = $('error-log-text');
-      if (logContainer && logText) {
-        logContainer.hidden = false;
-        const ts = new Date().toISOString();
-        let details = `[${ts}] ERROR: ${err.name} - ${err.message}\n`;
-        if (err.cause) details += `\nCause Details:\n${JSON.stringify(err.cause, null, 2)}\n`;
-        else if (err.stack) details += `\nStack:\n${err.stack}\n`;
-        details += `\nEngine: ${engine}\nQuery: ${rawQuery}`;
-        logText.value = details;
-      }
+      const mapped = this.mapError({ kind: 'network', message: err.message, details: err.stack }, 0, engineLabel);
+      App.state.lastError = mapped;
+      ResultsManager.render();
+      Toast.show(mapped.title, 'error', 5000);
     }
   },
 
@@ -844,131 +1081,6 @@ const APIManager = {
       App.state.activeAbortController.abort();
       App.state.activeAbortController = null;
     }
-  },
-
-  async fetchWithProxy(url, options = {}) {
-    let directError;
-    try {
-      const res = await fetch(url, options);
-      return res;
-    } catch (err) {
-      if (err.name === 'AbortError') throw err;
-      directError = err;
-
-      let proxyRes;
-      try {
-        const proxyUrl = `http://localhost:8042/proxy?url=${encodeURIComponent(url)}`;
-        proxyRes = await fetch(proxyUrl, options);
-      } catch (proxyErr) {
-        if (proxyErr.name === 'AbortError') throw proxyErr;
-        const finalErr = new Error(
-          'Could not reach local proxy server (localhost:8042). Start it with: python server.py'
-        );
-        finalErr.cause = { direct: directError.message, proxy: proxyErr.message };
-        throw finalErr;
-      }
-
-      if (proxyRes.status === 502) {
-        const body = await proxyRes.json().catch(() => ({}));
-        throw new Error(`Proxy could not reach the API: ${body.error || 'upstream unreachable'}`);
-      }
-      if (proxyRes.status === 500) {
-        const body = await proxyRes.json().catch(() => ({}));
-        throw new Error(`Proxy internal error: ${body.error || 'unknown'}`);
-      }
-      return proxyRes;
-    }
-  },
-
-  async searchSerpAPI(query, signal) {
-    const params = new URLSearchParams({
-      engine: 'youtube',
-      search_query: query,
-      api_key: App.state.settings.serpApiKey
-    });
-    if (App.state.country !== 'any') params.append('gl', App.state.country);
-    if (App.state.language !== 'any') params.append('hl', App.state.language);
-
-    const url = `https://serpapi.com/search.json?${params}`;
-    const res = await this.fetchWithProxy(url, { signal });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || `SerpAPI HTTP ${res.status}`);
-    }
-    const data = await res.json();
-    const videos = data.video_results || [];
-    return videos.map(v => {
-      const link = v.link || '';
-      return {
-        id: extractVideoId(link) || Math.random().toString(36).slice(2),
-        title: v.title || 'Untitled',
-        url: link,
-        thumbnail: v.thumbnail?.static || v.thumbnail?.rich || thumbFromUrl(link),
-        channel: v.channel?.name || '',
-        duration: v.length || '',
-        views: v.views != null ? String(v.views) : '',
-        likes: v.likes != null ? String(v.likes) : '',
-        publishedDate: v.published_date || '',
-        snippet: v.description || '',
-        kept: App.state.autoKeep ? true : null
-      };
-    });
-  },
-
-  async searchApify(query, token, actorId, signal) {
-    const actor = actorId || 'streamers/youtube-scraper';
-    const url = `https://api.apify.com/v2/acts/${encodeURIComponent(actor)}/run-sync-get-dataset-items?token=${token}&clean=true&timeout=60`;
-    const body = {
-      searchQuery: query,
-      maxResults: Math.max(App.state.maxResults, 50),
-      maxItems: Math.max(App.state.maxResults, 50),
-      queries: [query]
-    };
-    if (App.state.language !== 'any') {
-      body.language = App.state.language;
-      body.hl = App.state.language;
-    }
-    if (App.state.country !== 'any') {
-      body.countryCode = App.state.country;
-      body.gl = App.state.country;
-    }
-    const res = await this.fetchWithProxy(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal
-    });
-    if (!res.ok) {
-      let errMsg = `Apify HTTP ${res.status}`;
-      try {
-        const errBody = await res.json();
-        errMsg = errBody?.error?.message || errBody?.message || (typeof errBody === 'string' ? errBody : errMsg);
-      } catch {}
-
-      if (/monthly usage hard limit/i.test(errMsg) || res.status === 402) {
-        throw new Error('Apify monthly usage limit reached. Switch to SerpAPI in Settings or upgrade your Apify plan.');
-      }
-      throw new Error(errMsg);
-    }
-    const data = await res.json();
-    const items = Array.isArray(data) ? data : (data.items || []);
-    return items.map(v => {
-      const id = v.id || v.videoId || '';
-      const link = v.url || (id ? `https://www.youtube.com/watch?v=${id}` : '');
-      return {
-        id: id || extractVideoId(link) || Math.random().toString(36).slice(2),
-        title: v.title || 'Untitled',
-        url: link,
-        thumbnail: v.thumbnailUrl || v.thumbnail || thumbFromUrl(link),
-        channel: v.channelName || v.author || '',
-        duration: v.duration || '',
-        views: v.viewCount != null ? String(v.viewCount) : '',
-        likes: v.likes != null ? String(v.likes) : '',
-        publishedDate: v.uploadDate || v.publishedAt || '',
-        snippet: v.description || v.text || '',
-        kept: App.state.autoKeep ? true : null
-      };
-    });
   }
 };
 
@@ -1167,14 +1279,134 @@ const ResultsManager = {
     return list;
   },
 
+  renderBannerArea() {
+    const area = $('results-banner-area');
+    if (!area) return;
+    area.innerHTML = '';
+
+    if (App.state.lastError) {
+      const err = App.state.lastError;
+      const altEngine = App.state.apiEngine === 'serpapi' ? 'Apify' : 'SerpAPI';
+      const card = document.createElement('div');
+      card.className = 'callout callout-warn';
+      card.setAttribute('role', 'alert');
+      card.innerHTML = `
+        <div class="callout-body">
+          <strong>${escapeHtml(err.title)}</strong>
+          <span>${escapeHtml(err.message)}</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+            <button type="button" class="btn btn-sm btn-primary" id="err-update-key-btn">Update key</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="err-switch-engine-btn">Switch to ${altEngine}</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="err-copy-details-btn">Copy details</button>
+          </div>
+          ${err.details ? `<details style="margin-top:8px;"><summary>Technical details</summary><pre style="white-space:pre-wrap;font-size:12px;margin-top:4px;">${escapeHtml(err.details)}</pre></details>` : ''}
+        </div>`;
+      area.appendChild(card);
+      $('err-update-key-btn')?.addEventListener('click', () => Nav.go('settings'));
+      $('err-switch-engine-btn')?.addEventListener('click', () => {
+        const next = App.state.apiEngine === 'serpapi' ? 'apify' : 'serpapi';
+        App.state.apiEngine = next;
+        if ($('api-engine-select')) $('api-engine-select').value = next;
+        SettingsManager.updateReadinessUI();
+        Toast.show(`Switched engine to ${altEngine}.`, 'info');
+      });
+      $('err-copy-details-btn')?.addEventListener('click', () => {
+        copyToClipboard(`${err.title}\n${err.message}\n${err.details || ''}`);
+      });
+      return;
+    }
+
+    const activeReady = App.state.apiEngine === 'serpapi'
+      ? App.state.settings.serpConfigured
+      : App.state.settings.apifyConfigured;
+    if (!App.state.hasSearched && !activeReady) {
+      const card = document.createElement('div');
+      card.className = 'callout callout-info';
+      card.innerHTML = `
+        <div class="callout-body">
+          <strong>Connect a search engine</strong>
+          <span>Paste a SerpAPI key or Apify token to run live searches, or use MOCK_SEARCH=1 for offline testing.</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+            <input type="password" class="form-input" id="quick-connect-key" placeholder="Paste ${App.state.apiEngine === 'serpapi' ? 'SerpAPI key' : 'Apify token'}…" style="max-width:280px;height:36px;">
+            <button type="button" class="btn btn-sm btn-primary" id="quick-connect-save-btn">Test &amp; save</button>
+          </div>
+        </div>`;
+      area.appendChild(card);
+      $('quick-connect-save-btn')?.addEventListener('click', async () => {
+        const key = $('quick-connect-key')?.value.trim();
+        if (!key) { Toast.show('Paste a key first.', 'warn'); return; }
+        const engine = App.state.apiEngine;
+        const res = await apiFetch('/api/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ engine, apiKey: key })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.error) {
+          Toast.show(data.error?.message || 'Key test failed.', 'error');
+          return;
+        }
+        const payload = engine === 'serpapi' ? { serpApiKey: key } : { apifyToken: key };
+        await apiFetch('/api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        await SettingsManager.refreshConfig();
+        this.renderBannerArea();
+        Toast.show('Connected and saved!', 'success');
+      });
+    }
+  },
+
   render() {
     const grid = $('results-grid');
     if (!grid) return;
     grid.innerHTML = '';
 
+    this.renderBannerArea();
     this.updateStats();
 
     if (!App.state.results.length) {
+      if (App.state.hasSearched && App.state.lastRuleBreakdown) {
+        const b = App.state.lastRuleBreakdown;
+        const parts = [];
+        if (b.droppedBy.xand) parts.push(`${b.droppedBy.xand} by XAND`);
+        if (b.droppedBy.xor) parts.push(`${b.droppedBy.xor} by XOR`);
+        if (b.droppedBy.negative) parts.push(`${b.droppedBy.negative} by NOT`);
+        if (b.droppedBy.date) parts.push(`${b.droppedBy.date} by upload date`);
+
+        const chips = [];
+        if (App.state.terms.xand.length) chips.push({ op: 'xand', label: `Remove XAND (${App.state.terms.xand.length})` });
+        if (App.state.terms.xor.length) chips.push({ op: 'xor', label: `Remove XOR (${App.state.terms.xor.length})` });
+        if (App.state.terms.negative.length) chips.push({ op: 'negative', label: `Remove NOT (${App.state.terms.negative.length})` });
+        if (App.state.dateRange !== 'any') chips.push({ op: 'date', label: 'Clear upload date' });
+
+        grid.innerHTML = `<div class="empty-state">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+          <h3>No videos matched all your rules</h3>
+          <p>Engine returned ${b.totalRaw} video${b.totalRaw !== 1 ? 's' : ''}${parts.length ? ` (removed: ${parts.join(', ')})` : ''}.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:10px;">
+            ${chips.map(c => `<button type="button" class="btn btn-sm btn-ghost loosen-rule-btn" data-loosen="${c.op}">${escapeHtml(c.label)}</button>`).join('')}
+          </div>
+        </div>`;
+        grid.querySelectorAll('.loosen-rule-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const op = btn.dataset.loosen;
+            if (op === 'date') {
+              App.state.dateRange = 'any';
+              if ($('date-range-select')) $('date-range-select').value = 'any';
+            } else {
+              App.state.terms[op] = [];
+              TagInputs.renderTags(op);
+            }
+            QueryBuilder.updatePreview();
+            APIManager.search();
+          });
+        });
+        return;
+      }
+
       grid.innerHTML = `<div class="empty-state">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
         <h3>No search results yet</h3>
@@ -1461,21 +1693,124 @@ const ListsManager = {
     $('new-list-name-input')?.addEventListener('keydown', e => {
       if (e.key === 'Enter') { e.preventDefault(); submitSave(); }
     });
+
+    $('export-all-lists-btn')?.addEventListener('click', () => this.exportAllLists());
+    $('import-lists-btn')?.addEventListener('click', () => $('import-lists-input')?.click());
+    $('import-lists-input')?.addEventListener('change', e => this.importListsFile(e));
   },
 
-  load() {
+  _toServerArray(listsObj) {
+    return Object.entries(listsObj).map(([name, items]) => ({ name, items }));
+  },
+
+  _fromServerArray(arr) {
+    const obj = {};
+    if (Array.isArray(arr)) {
+      arr.forEach(entry => {
+        if (entry && entry.name && Array.isArray(entry.items)) {
+          obj[entry.name] = entry.items;
+        }
+      });
+    }
+    return obj;
+  },
+
+  async load() {
+    let localObj = {};
     try {
       const raw = localStorage.getItem(this.STORAGE_KEY);
-      App.state.lists = raw ? JSON.parse(raw) : {};
+      localObj = raw ? JSON.parse(raw) : {};
     } catch {
-      App.state.lists = {};
+      localObj = {};
     }
+
+    try {
+      const res = await apiFetch('/api/lists');
+      if (res.ok) {
+        const serverArr = await res.json();
+        if (Array.isArray(serverArr) && serverArr.length > 0) {
+          App.state.lists = this._fromServerArray(serverArr);
+          localStorage.setItem(this.STORAGE_KEY, JSON.stringify(App.state.lists));
+        } else if (Object.keys(localObj).length > 0) {
+          // One-time migration from localStorage to server lists.json
+          App.state.lists = localObj;
+          await apiFetch('/api/lists', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(this._toServerArray(localObj))
+          });
+        } else {
+          App.state.lists = {};
+        }
+      } else {
+        App.state.lists = localObj;
+      }
+    } catch {
+      App.state.lists = localObj;
+    }
+
     this.updateBadge();
+    this.render();
   },
 
   save() {
     localStorage.setItem(this.STORAGE_KEY, JSON.stringify(App.state.lists));
     this.updateBadge();
+    apiFetch('/api/lists', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(this._toServerArray(App.state.lists))
+    }).catch(() => {});
+  },
+
+  exportAllLists() {
+    const names = Object.keys(App.state.lists);
+    if (!names.length) {
+      Toast.show('No saved lists to export.', 'warn');
+      return;
+    }
+    const payload = JSON.stringify(this._toServerArray(App.state.lists), null, 2);
+    const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'yt-search-lists.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(a.href);
+    Toast.show(`Exported ${names.length} list${names.length !== 1 ? 's' : ''}.`, 'success');
+  },
+
+  async importListsFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const imported = Array.isArray(parsed)
+        ? this._fromServerArray(parsed)
+        : (parsed && typeof parsed === 'object' ? parsed : {});
+      let addedCount = 0;
+      Object.entries(imported).forEach(([name, items]) => {
+        if (!Array.isArray(items)) return;
+        if (!App.state.lists[name]) App.state.lists[name] = [];
+        const exist = new Set(App.state.lists[name].map(i => i.url));
+        items.forEach(item => {
+          if (item?.url && !exist.has(item.url)) {
+            exist.add(item.url);
+            App.state.lists[name].push(item);
+            addedCount++;
+          }
+        });
+      });
+      this.save();
+      this.render();
+      Toast.show(`Imported lists (${addedCount} new video${addedCount !== 1 ? 's' : ''} merged).`, 'success');
+    } catch (err) {
+      Toast.show('Failed to import lists JSON: ' + err.message, 'error');
+    } finally {
+      e.target.value = '';
+    }
   },
 
   updateBadge() {
@@ -1765,7 +2100,7 @@ const SettingsManager = {
   STORAGE_PREFS_KEY: 'yt_user_prefs',
 
   async init() {
-    // Load default search preferences
+    // Load default search preferences (defaultAutoKeep = false for new installs)
     try {
       const prefs = JSON.parse(localStorage.getItem(this.STORAGE_PREFS_KEY) || '{}');
       if (prefs.defaultEngine) App.state.prefs.defaultEngine = prefs.defaultEngine;
@@ -1781,37 +2116,55 @@ const SettingsManager = {
     try {
       const plain = JSON.parse(localStorage.getItem(this.STORAGE_PLAIN_KEY) || '{}');
       App.state.settings.apifyActorId = plain.apifyActorId || 'streamers/youtube-scraper';
-      if (App.state.settings.apifyActorId === 'apify/youtube-scraper') {
-        App.state.settings.apifyActorId = 'streamers/youtube-scraper';
-        plain.apifyActorId = 'streamers/youtube-scraper';
-        localStorage.setItem(this.STORAGE_PLAIN_KEY, JSON.stringify(plain));
+    } catch {}
+
+    // Migrate any legacy yt_keys to server .env once, then delete from localStorage
+    let legacyKeys = null;
+    try {
+      const rawLegacy = localStorage.getItem(this.STORAGE_KEYS_KEY);
+      if (rawLegacy) {
+        const parsed = JSON.parse(rawLegacy);
+        if (parsed?.serpApiKey || parsed?.apifyToken) legacyKeys = parsed;
       }
     } catch {}
 
-    // Load keys from localStorage
-    try {
-      const saved = JSON.parse(localStorage.getItem(this.STORAGE_KEYS_KEY) || '{}');
-      if (saved.serpApiKey) App.state.settings.serpApiKey = saved.serpApiKey;
-      if (saved.apifyToken) App.state.settings.apifyToken = saved.apifyToken;
-    } catch {}
+    await this.refreshConfig();
 
-    // Check local server .env config
+    if (legacyKeys && App.state.serverOnline) {
+      const migrateBody = {};
+      if (legacyKeys.serpApiKey && !App.state.settings.serpConfigured) migrateBody.serpApiKey = legacyKeys.serpApiKey;
+      if (legacyKeys.apifyToken && !App.state.settings.apifyConfigured) migrateBody.apifyToken = legacyKeys.apifyToken;
+      if (Object.keys(migrateBody).length) {
+        try {
+          await apiFetch('/api/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(migrateBody)
+          });
+          await this.refreshConfig();
+        } catch {}
+      }
+    }
+    localStorage.removeItem(this.STORAGE_KEYS_KEY);
+
+    this.renderServerStatus();
+    this.populateFields();
+    this.updateKeyStatuses();
+  },
+
+  async refreshConfig() {
     try {
-      const res = await fetch('/api/config');
+      const res = await apiFetch('/api/config');
       if (res.ok) {
         App.state.serverOnline = true;
         const cfg = await res.json();
-        if (cfg.serpApiKey && !App.state.settings.serpApiKey) App.state.settings.serpApiKey = cfg.serpApiKey;
-        if (cfg.apifyToken && !App.state.settings.apifyToken) App.state.settings.apifyToken = cfg.apifyToken;
+        App.state.settings.serpConfigured = !!cfg.serpConfigured;
+        App.state.settings.apifyConfigured = !!cfg.apifyConfigured;
         if (cfg.apifyActorId) App.state.settings.apifyActorId = cfg.apifyActorId;
       }
     } catch {
       App.state.serverOnline = false;
     }
-
-    this.renderServerStatus();
-    this.populateFields();
-    this.updateKeyStatuses();
   },
 
   renderServerStatus() {
@@ -1823,17 +2176,25 @@ const SettingsManager = {
     if (App.state.serverOnline) {
       banner.className = 'callout callout-success';
       title.textContent = 'Local proxy & .env sync connected';
-      desc.textContent = 'Running on localhost:8042 — API keys automatically sync with your local .env file.';
+      desc.textContent = 'Running on 127.0.0.1:8042 — API keys are stored only in your local .env file (never in browser storage).';
     } else {
       banner.className = 'callout callout-info';
-      title.textContent = 'Browser-only mode';
-      desc.textContent = 'Keys are saved in local browser storage. Run "python server.py" to enable the CORS proxy and .env sync.';
+      title.textContent = 'Local server offline';
+      desc.textContent = 'Run "python3 server.py" to connect to your local .env and search engines.';
     }
   },
 
   populateFields() {
-    if ($('serpapi-key-input')) $('serpapi-key-input').value = App.state.settings.serpApiKey || '';
-    if ($('apify-token-input')) $('apify-token-input').value = App.state.settings.apifyToken || '';
+    const serpInput = $('serpapi-key-input');
+    const apifyInput = $('apify-token-input');
+    if (serpInput) {
+      serpInput.value = '';
+      serpInput.placeholder = App.state.settings.serpConfigured ? 'Configured (leave blank to keep)' : 'Paste your SerpAPI key…';
+    }
+    if (apifyInput) {
+      apifyInput.value = '';
+      apifyInput.placeholder = App.state.settings.apifyConfigured ? 'Configured (leave blank to keep)' : 'Paste your Apify token…';
+    }
     if ($('actor-id-input')) $('actor-id-input').value = App.state.settings.apifyActorId || 'streamers/youtube-scraper';
 
     if ($('pref-default-engine')) $('pref-default-engine').value = App.state.prefs.defaultEngine;
@@ -1849,11 +2210,7 @@ const SettingsManager = {
   },
 
   syncKeysFromInputs() {
-    const serp = $('serpapi-key-input');
-    const apify = $('apify-token-input');
     const actor = $('actor-id-input');
-    if (serp) App.state.settings.serpApiKey = serp.value.trim();
-    if (apify) App.state.settings.apifyToken = apify.value.trim();
     if (actor) App.state.settings.apifyActorId = actor.value.trim() || 'streamers/youtube-scraper';
 
     if ($('pref-default-engine')) App.state.prefs.defaultEngine = $('pref-default-engine').value;
@@ -1866,23 +2223,42 @@ const SettingsManager = {
   async save(options = {}) {
     const silent = !!options.silent;
     this.syncKeysFromInputs();
-    const { serpApiKey, apifyToken, apifyActorId } = App.state.settings;
+    const { apifyActorId } = App.state.settings;
+
+    // Also update current session with saved prefs
+    App.state.apiEngine = App.state.prefs.defaultEngine;
+    App.state.maxResults = App.state.prefs.defaultMaxResults;
+    App.state.autoKeep = App.state.prefs.defaultAutoKeep;
+    if ($('api-engine-select')) $('api-engine-select').value = App.state.apiEngine;
+    if ($('max-results-input')) $('max-results-input').value = App.state.maxResults;
+    if ($('auto-keep-checkbox')) $('auto-keep-checkbox').checked = App.state.autoKeep;
+    if ($('auto-keep-label')) $('auto-keep-label').textContent = App.state.autoKeep ? 'On' : 'Off';
+
+    const serpVal = $('serpapi-key-input')?.value.trim() || '';
+    const apifyVal = $('apify-token-input')?.value.trim() || '';
+    const body = { apifyActorId };
+    if (serpVal) body.serpApiKey = serpVal;
+    if (apifyVal) body.apifyToken = apifyVal;
 
     try {
-      localStorage.setItem(this.STORAGE_KEYS_KEY, JSON.stringify({ serpApiKey, apifyToken }));
       localStorage.setItem(this.STORAGE_PLAIN_KEY, JSON.stringify({ apifyActorId }));
       localStorage.setItem(this.STORAGE_PREFS_KEY, JSON.stringify(App.state.prefs));
 
       if (App.state.serverOnline) {
-        try {
-          await fetch('/api/config', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ serpApiKey, apifyToken, apifyActorId })
-          });
-        } catch {}
+        const res = await apiFetch('/api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        if (res.ok) {
+          const cfg = await res.json();
+          App.state.settings.serpConfigured = !!cfg.serpConfigured;
+          App.state.settings.apifyConfigured = !!cfg.apifyConfigured;
+          App.state.keyNeedsAttention = false;
+        }
       }
 
+      this.populateFields();
       this.updateKeyStatuses();
       if (!silent) Toast.show('Settings saved locally.', 'success');
       return true;
@@ -1893,8 +2269,8 @@ const SettingsManager = {
   },
 
   updateKeyStatuses() {
-    const hasSerp = !!App.state.settings.serpApiKey;
-    const hasApify = !!App.state.settings.apifyToken;
+    const hasSerp = !!App.state.settings.serpConfigured;
+    const hasApify = !!App.state.settings.apifyConfigured;
 
     const sStatus = $('serpapi-key-status');
     if (sStatus) {
@@ -1912,20 +2288,24 @@ const SettingsManager = {
 
   updateReadinessUI() {
     const engine = App.state.apiEngine;
-    const hasSerp = !!App.state.settings.serpApiKey;
-    const hasApify = !!App.state.settings.apifyToken;
+    const engineLabel = engine === 'serpapi' ? 'SerpAPI' : 'Apify';
+    const hasSerp = !!App.state.settings.serpConfigured;
+    const hasApify = !!App.state.settings.apifyConfigured;
     const activeReady = engine === 'serpapi' ? hasSerp : hasApify;
 
     // Sidebar status pill
     const dot = $('footer-status-dot');
     const text = $('footer-status-text');
     if (dot && text) {
-      if (activeReady) {
+      if (App.state.keyNeedsAttention) {
+        dot.className = 'status-dot unset';
+        text.textContent = `${engineLabel} · key needs attention`;
+      } else if (activeReady) {
         dot.className = 'status-dot ready';
-        text.textContent = engine === 'serpapi' ? 'SerpAPI Ready' : 'Apify Ready';
+        text.textContent = `${engineLabel} Ready`;
       } else if (hasSerp || hasApify) {
         dot.className = 'status-dot unset';
-        text.textContent = `${engine === 'serpapi' ? 'SerpAPI' : 'Apify'} key missing`;
+        text.textContent = `${engineLabel} key missing`;
       } else {
         dot.className = 'status-dot unset';
         text.textContent = 'Add API Key';
@@ -1935,15 +2315,16 @@ const SettingsManager = {
     // Inline warning callout on Search panel
     const warn = $('api-key-warning');
     if (warn) {
-      warn.hidden = activeReady;
-      if (!activeReady) {
-        const providerName = engine === 'serpapi' ? 'SerpAPI' : 'Apify';
+      warn.hidden = activeReady && !App.state.keyNeedsAttention;
+      if (!activeReady || App.state.keyNeedsAttention) {
         const altName = engine === 'serpapi' ? 'Apify' : 'SerpAPI';
         const altReady = engine === 'serpapi' ? hasApify : hasSerp;
-        $('api-key-warning-title').textContent = `${providerName} key not configured`;
+        $('api-key-warning-title').textContent = App.state.keyNeedsAttention
+          ? `${engineLabel} · key needs attention`
+          : `${engineLabel} key not configured`;
         $('api-key-warning-msg').textContent = altReady
-          ? `Add a ${providerName} key in Settings, or switch API Engine below to ${altName} (already configured).`
-          : `Add your ${providerName} key in Settings to run live YouTube searches.`;
+          ? `Update your ${engineLabel} key in Settings, or switch API Engine below to ${altName} (already configured).`
+          : `Add your ${engineLabel} key in Settings to run live YouTube searches.`;
       }
     }
   },
@@ -1967,58 +2348,41 @@ const SettingsManager = {
       }
     };
 
-    if (engine === 'serpapi') {
-      const key = $('serpapi-key-input').value.trim();
-      if (!key) {
-        resultEl.textContent = '✗ Enter a SerpAPI key first.';
-        resultEl.className = 'test-result error';
-        restoreBtn();
-        return;
-      }
-      try {
-        const res = await APIManager.fetchWithProxy(`https://serpapi.com/account.json?api_key=${encodeURIComponent(key)}`);
-        const data = await res.json();
-        if (data.account_email) {
-          App.state.settings.serpApiKey = key;
-          await this.save({ silent: true });
-          resultEl.textContent = `✓ Connected as ${data.account_email} (${data.searches_left ?? '?'} searches left) — saved.`;
-          resultEl.className = 'test-result success';
-        } else {
-          resultEl.textContent = `✗ Invalid key: ${data.error || 'authentication failed'}`;
-          resultEl.className = 'test-result error';
+    const typedKey = $(engine === 'serpapi' ? 'serpapi-key-input' : 'apify-token-input')?.value.trim() || '';
+    try {
+      const res = await apiFetch('/api/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ engine, apiKey: typedKey })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        if (typedKey) {
+          const cfgBody = engine === 'serpapi' ? { serpApiKey: typedKey } : { apifyToken: typedKey };
+          await apiFetch('/api/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(cfgBody)
+          });
+          await this.refreshConfig();
+          this.populateFields();
         }
-      } catch (e) {
-        resultEl.textContent = `✗ Connection failed: ${e.message}`;
+        App.state.keyNeedsAttention = false;
+        this.updateKeyStatuses();
+        const leftNote = data.searchesLeft != null ? ` (${data.searchesLeft} searches left)` : '';
+        resultEl.textContent = `✓ Connected as ${data.account}${leftNote}.`;
+        resultEl.className = 'test-result success';
+      } else {
+        App.state.keyNeedsAttention = true;
+        this.updateReadinessUI();
+        resultEl.textContent = `✗ ${data.error?.message || 'Connection failed'}`;
         resultEl.className = 'test-result error';
-      } finally {
-        restoreBtn();
       }
-    } else {
-      const tok = $('apify-token-input').value.trim();
-      if (!tok) {
-        resultEl.textContent = '✗ Enter an Apify token first.';
-        resultEl.className = 'test-result error';
-        restoreBtn();
-        return;
-      }
-      try {
-        const res = await APIManager.fetchWithProxy(`https://api.apify.com/v2/users/me?token=${encodeURIComponent(tok)}`);
-        const data = await res.json();
-        if (data.data?.username) {
-          App.state.settings.apifyToken = tok;
-          await this.save({ silent: true });
-          resultEl.textContent = `✓ Connected as Apify user "${data.data.username}" — saved.`;
-          resultEl.className = 'test-result success';
-        } else {
-          resultEl.textContent = '✗ Invalid Apify token.';
-          resultEl.className = 'test-result error';
-        }
-      } catch (e) {
-        resultEl.textContent = `✗ Connection failed: ${e.message}`;
-        resultEl.className = 'test-result error';
-      } finally {
-        restoreBtn();
-      }
+    } catch (e) {
+      resultEl.textContent = `✗ Connection failed: ${e.message}`;
+      resultEl.className = 'test-result error';
+    } finally {
+      restoreBtn();
     }
   }
 };
@@ -2185,14 +2549,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       confirmLabel: 'Clear Keys',
       onConfirm: async () => {
         localStorage.removeItem(SettingsManager.STORAGE_KEYS_KEY);
-        App.state.settings.serpApiKey = '';
-        App.state.settings.apifyToken = '';
         if ($('serpapi-key-input')) $('serpapi-key-input').value = '';
         if ($('apify-token-input')) $('apify-token-input').value = '';
-        SettingsManager.updateKeyStatuses();
         if (App.state.serverOnline) {
           try {
-            await fetch('/api/config', {
+            await apiFetch('/api/config', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -2203,6 +2564,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
           } catch {}
         }
+        App.state.settings.serpConfigured = false;
+        App.state.settings.apifyConfigured = false;
+        App.state.keyNeedsAttention = false;
+        SettingsManager.populateFields();
+        SettingsManager.updateKeyStatuses();
         Toast.show('API keys cleared.', 'info');
       }
     });
@@ -2251,7 +2617,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   // Load persisted data
-  ListsManager.load();
+  await ListsManager.load();
   QueryBuilder.loadHistory();
   await SettingsManager.init();
   QueryBuilder.updatePreview();

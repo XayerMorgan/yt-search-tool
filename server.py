@@ -7,6 +7,10 @@ import ssl
 import json
 import os
 import sys
+import secrets
+import tempfile
+import mimetypes
+import re
 
 # Load environment variables from .env if present
 try:
@@ -16,35 +20,59 @@ except Exception:
     pass
 
 PORT = 8042
+APP_TOKEN = secrets.token_urlsafe(32)
 
 # Use the system's default SSL context so HTTPS works reliably on macOS
-# without needing to call /Applications/Python*/Install Certificates.command
 _ssl_ctx = ssl.create_default_context()
+
+STATIC_EXACT_ALLOWLIST = {
+    '/': 'index.html',
+    '/index.html': 'index.html',
+    '/app.js': 'app.js',
+    '/style.css': 'style.css',
+}
+
 
 def get_base_dir():
     if getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS'):
         return sys._MEIPASS
     return os.path.dirname(os.path.abspath(__file__))
 
-def get_env_path():
-    # Keep .env next to the executable if frozen, or next to script
-    if getattr(sys, 'frozen', False):
-        return os.path.join(os.path.dirname(sys.executable), '.env')
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env')
 
-def save_env_keys(serp_key, apify_token, actor_id):
+def get_data_dir():
+    # Keep .env and lists.json next to the executable if frozen, or next to script
+    if getattr(sys, 'frozen', False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def get_env_path():
+    return os.path.join(get_data_dir(), '.env')
+
+
+def get_lists_path():
+    return os.path.join(get_data_dir(), 'lists.json')
+
+
+def save_env_keys(updates):
     env_file = get_env_path()
     lines = []
     if os.path.exists(env_file):
         with open(env_file, 'r', encoding='utf-8') as f:
             lines = f.readlines()
-    
-    keys_map = {
-        'SERPAPI_API_KEY': serp_key,
-        'APIFY_API_TOKEN': apify_token,
-        'APIFY_ACTOR_ID': actor_id
-    }
-    
+
+    keys_map = {}
+    if 'serpApiKey' in updates:
+        keys_map['SERPAPI_API_KEY'] = str(updates['serpApiKey'] or '')
+    if 'apifyToken' in updates:
+        keys_map['APIFY_API_TOKEN'] = str(updates['apifyToken'] or '')
+    if 'apifyActorId' in updates:
+        actor = str(updates['apifyActorId'] or '').strip()
+        keys_map['APIFY_ACTOR_ID'] = actor or 'streamers/youtube-scraper'
+
+    if not keys_map:
+        return
+
     updated = {k: False for k in keys_map}
     new_lines = []
     for line in lines:
@@ -57,130 +85,502 @@ def save_env_keys(serp_key, apify_token, actor_id):
                 break
         if not matched:
             new_lines.append(line)
-            
+
     for k, v in keys_map.items():
         if not updated[k]:
             new_lines.append(f"{k}={v}\n")
-            
+
     with open(env_file, 'w', encoding='utf-8') as f:
         f.writelines(new_lines)
-        
+
     for k, v in keys_map.items():
         os.environ[k] = v
 
-class ProxyHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, directory=get_base_dir(), **kwargs)
+
+def _extract_video_id(url):
+    if not url:
+        return ''
+    m = re.search(r'(?:v=|/shorts/|youtu\.be/|/embed/)([A-Za-z0-9_-]{6,})', url)
+    return m.group(1) if m else ''
+
+
+def _thumb_from_url(url):
+    vid = _extract_video_id(url)
+    return f'https://i.ytimg.com/vi/{vid}/hqdefault.jpg' if vid else ''
+
+
+def _normalize_serpapi(data):
+    videos = data.get('video_results') or []
+    out = []
+    for idx, v in enumerate(videos):
+        link = v.get('link') or ''
+        thumb_obj = v.get('thumbnail') or {}
+        if isinstance(thumb_obj, dict):
+            thumb = thumb_obj.get('static') or thumb_obj.get('rich') or _thumb_from_url(link)
+        else:
+            thumb = str(thumb_obj or '') or _thumb_from_url(link)
+        ch = v.get('channel') or {}
+        ch_name = ch.get('name', '') if isinstance(ch, dict) else str(ch or '')
+        out.append({
+            'id': _extract_video_id(link) or f'serp_{idx}',
+            'title': v.get('title') or 'Untitled',
+            'url': link,
+            'thumbnail': thumb,
+            'channel': ch_name,
+            'duration': v.get('length') or '',
+            'views': str(v['views']) if v.get('views') is not None else '',
+            'likes': str(v['likes']) if v.get('likes') is not None else '',
+            'publishedDate': v.get('published_date') or '',
+            'snippet': v.get('description') or '',
+        })
+    return out
+
+
+def _normalize_apify(data):
+    items = data if isinstance(data, list) else (data.get('items') or [])
+    out = []
+    for idx, v in enumerate(items):
+        vid = v.get('id') or v.get('videoId') or ''
+        link = v.get('url') or (f'https://www.youtube.com/watch?v={vid}' if vid else '')
+        out.append({
+            'id': vid or _extract_video_id(link) or f'apify_{idx}',
+            'title': v.get('title') or 'Untitled',
+            'url': link,
+            'thumbnail': v.get('thumbnailUrl') or v.get('thumbnail') or _thumb_from_url(link),
+            'channel': v.get('channelName') or v.get('author') or '',
+            'duration': v.get('duration') or '',
+            'views': str(v['viewCount']) if v.get('viewCount') is not None else '',
+            'likes': str(v['likes']) if v.get('likes') is not None else '',
+            'publishedDate': v.get('uploadDate') or v.get('publishedAt') or '',
+            'snippet': v.get('description') or v.get('text') or '',
+        })
+    return out
+
+
+def _map_upstream_error(status, body_bytes, engine):
+    raw_msg = ''
+    try:
+        parsed = json.loads(body_bytes.decode('utf-8'))
+        if isinstance(parsed, dict):
+            err_obj = parsed.get('error')
+            if isinstance(err_obj, dict):
+                raw_msg = err_obj.get('message') or ''
+            elif isinstance(err_obj, str):
+                raw_msg = err_obj
+            raw_msg = raw_msg or parsed.get('message') or ''
+    except Exception:
+        raw_msg = ''
+
+    # Never echo API keys back in error messages
+    raw_msg = re.sub(r'(api_key|token)=[^&\s]+', r'\1=[REDACTED]', raw_msg, flags=re.IGNORECASE)
+
+    if status in (401, 403):
+        kind = 'auth'
+        msg = f'{engine.upper()} rejected the key.'
+    elif status == 402 or re.search(r'monthly usage hard limit|quota|insufficient credits', raw_msg, re.I):
+        kind = 'quota'
+        msg = f'{engine.upper()} usage limit reached.'
+    elif status == 429:
+        kind = 'rate'
+        msg = 'Too many requests, try again in a minute.'
+    elif status >= 500:
+        kind = 'upstream'
+        msg = f'{engine.upper()} returned a server error ({status}).'
+    else:
+        kind = 'upstream'
+        msg = raw_msg or f'{engine.upper()} returned HTTP {status}.'
+
+    return {'kind': kind, 'status': status, 'message': msg, 'details': raw_msg}
+
+
+class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
+    server_version = 'YTSearchPro/2.0'
 
     def log_message(self, format, *args):
-        # Suppress noisy per-request logs; errors still go to stderr
         pass
 
-    def send_cors_headers(self):
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+    def _port(self):
+        return self.server.server_address[1]
 
-    def end_headers(self):
-        self.send_cors_headers()
-        super().end_headers()
+    def _check_host(self):
+        host = (self.headers.get('Host') or '').strip().lower()
+        port = self._port()
+        allowed = {f'localhost:{port}', f'127.0.0.1:{port}'}
+        if port == 80:
+            allowed.update({'localhost', '127.0.0.1'})
+        return host in allowed
 
-    def do_OPTIONS(self):
-        self.send_response(200)
-        self.send_cors_headers()
-        self.send_header('Content-Length', '0')
-        super().end_headers()
+    def _check_origin(self):
+        origin = (self.headers.get('Origin') or '').strip().lower()
+        if not origin:
+            return True
+        port = self._port()
+        allowed = {f'http://localhost:{port}', f'http://127.0.0.1:{port}'}
+        return origin in allowed
 
-    def _send_json_error(self, status, message):
-        body = json.dumps({'error': message}).encode('utf-8')
+    def _check_app_token(self):
+        token = self.headers.get('X-App-Token') or ''
+        return bool(token) and secrets.compare_digest(token, APP_TOKEN)
+
+    def _send_json(self, status, payload):
+        body = json.dumps(payload).encode('utf-8')
         self.send_response(status)
-        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
         self.end_headers()
         self.wfile.write(body)
 
-    def _proxy_request(self, target_url, method='GET', post_data=None):
-        headers = {
-            'User-Agent': 'Mozilla/5.0',
-            'Accept': 'application/json',
-        }
-        if post_data:
-            headers['Content-Type'] = 'application/json'
+    def _send_api_error(self, status, kind, message, details=''):
+        err = {'kind': kind, 'status': status, 'message': message}
+        if details:
+            err['details'] = details
+        self._send_json(status, {'error': err})
 
-        req = urllib.request.Request(target_url, data=post_data, headers=headers, method=method)
+    def _read_json_body(self):
+        length = int(self.headers.get('Content-Length', 0))
+        if length <= 0:
+            return {}
+        raw = self.rfile.read(length)
+        return json.loads(raw.decode('utf-8'))
+
+    def _serve_static_file(self, rel_path, inject_token=False):
+        base = os.path.realpath(get_base_dir())
+        target = os.path.realpath(os.path.join(base, rel_path))
+        if not (target == base or target.startswith(base + os.sep)) or not os.path.isfile(target):
+            self.send_error(404, 'Not Found')
+            return
+
+        with open(target, 'rb') as f:
+            data = f.read()
+
+        if inject_token:
+            text = data.decode('utf-8').replace('__APP_TOKEN__', APP_TOKEN)
+            data = text.encode('utf-8')
+
+        ctype, _ = mimetypes.guess_type(target)
+        if not ctype:
+            ctype = 'application/octet-stream'
+        if ctype.startswith('text/') or ctype in ('application/javascript', 'application/json'):
+            ctype = f'{ctype}; charset=utf-8'
+
+        self.send_response(200)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(len(data)))
+        if inject_token:
+            self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _load_fixture(self, filename):
+        path = os.path.join(get_base_dir(), 'tests', 'fixtures', filename)
+        with open(path, 'r', encoding='utf-8') as f:
+            return json.load(f)
+
+    def _handle_mock_search(self, engine, query):
+        if engine == 'serpapi':
+            if 'MOCK_401' in query:
+                err = self._load_fixture('serpapi_401.json')
+                self._send_api_error(401, 'auth', 'SerpAPI rejected the key.', err.get('error', ''))
+                return
+            if 'MOCK_EMPTY' in query:
+                data = self._load_fixture('serpapi_empty.json')
+                self._send_json(200, {'raw': _normalize_serpapi(data), 'upstreamStatus': 200})
+                return
+            data = self._load_fixture('serpapi_ok.json')
+            self._send_json(200, {'raw': _normalize_serpapi(data), 'upstreamStatus': 200})
+            return
+
+        if engine == 'apify':
+            if 'MOCK_401' in query:
+                self._send_api_error(401, 'auth', 'Apify rejected the token.')
+                return
+            data = self._load_fixture('apify_ok.json')
+            self._send_json(200, {'raw': _normalize_apify(data), 'upstreamStatus': 200})
+            return
+
+        self._send_api_error(400, 'upstream', f'Unknown engine: {engine}')
+
+    def _handle_search(self):
         try:
-            with urllib.request.urlopen(req, context=_ssl_ctx, timeout=90) as response:
-                status = response.getcode()
-                content_type = response.headers.get('Content-Type', 'application/json')
-                body = response.read()
-                self.send_response(status)
-                self.send_header('Content-Type', content_type)
-                self.send_header('Content-Length', str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-        except urllib.error.HTTPError as e:
-            # Upstream returned a non-2xx; forward the real status + body so
-            # the browser can parse the API's error JSON (e.g. 402 from Apify)
-            body = e.read()
-            content_type = e.headers.get('Content-Type', 'application/json')
-            self.send_response(e.code)
-            self.send_header('Content-Type', content_type)
-            self.send_header('Content-Length', str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-        except urllib.error.URLError as e:
-            reason = str(e.reason) if e.reason else str(e)
-            print(f'[proxy] URLError for {target_url}: {reason}')
-            self._send_json_error(502, f'Proxy could not reach upstream: {reason}')
-        except Exception as e:
-            print(f'[proxy] Unexpected error for {target_url}: {e}')
-            self._send_json_error(500, f'Proxy internal error: {str(e)}')
+            payload = self._read_json_body()
+        except Exception:
+            self._send_api_error(400, 'upstream', 'Invalid JSON body.')
+            return
+
+        engine = (payload.get('engine') or 'serpapi').strip().lower()
+        query = (payload.get('query') or '').strip()
+        gl = (payload.get('gl') or '').strip()
+        hl = (payload.get('hl') or '').strip()
+        try:
+            max_results = max(1, min(200, int(payload.get('max') or 20)))
+        except Exception:
+            max_results = 20
+
+        if not query:
+            self._send_api_error(400, 'upstream', 'Query cannot be empty.')
+            return
+
+        if os.environ.get('MOCK_SEARCH') == '1':
+            self._handle_mock_search(engine, query)
+            return
+
+        if engine == 'serpapi':
+            key = os.environ.get('SERPAPI_API_KEY', '').strip()
+            if not key:
+                self._send_api_error(401, 'auth', 'SerpAPI key is not configured.')
+                return
+            params = {'engine': 'youtube', 'search_query': query, 'api_key': key}
+            if gl and gl != 'any':
+                params['gl'] = gl
+            if hl and hl != 'any':
+                params['hl'] = hl
+            url = f"https://serpapi.com/search.json?{urllib.parse.urlencode(params)}"
+            req = urllib.request.Request(url, headers={'User-Agent': 'YTSearchPro/2.0', 'Accept': 'application/json'})
+            try:
+                with urllib.request.urlopen(req, context=_ssl_ctx, timeout=60) as resp:
+                    data = json.loads(resp.read().decode('utf-8'))
+                    self._send_json(200, {'raw': _normalize_serpapi(data), 'upstreamStatus': resp.getcode()})
+            except urllib.error.HTTPError as e:
+                mapped = _map_upstream_error(e.code, e.read(), 'SerpAPI')
+                self._send_json(e.code, {'error': mapped})
+            except urllib.error.URLError as e:
+                self._send_api_error(502, 'network', 'Could not reach SerpAPI.', str(e.reason))
+            except Exception as e:
+                self._send_api_error(500, 'upstream', 'SerpAPI search failed.', str(e))
+            return
+
+        if engine == 'apify':
+            token = os.environ.get('APIFY_API_TOKEN', '').strip()
+            actor = os.environ.get('APIFY_ACTOR_ID', 'streamers/youtube-scraper').strip() or 'streamers/youtube-scraper'
+            if not token:
+                self._send_api_error(401, 'auth', 'Apify token is not configured.')
+                return
+            actor_enc = urllib.parse.quote(actor, safe='')
+            url = f'https://api.apify.com/v2/acts/{actor_enc}/run-sync-get-dataset-items?clean=true&timeout=60'
+            body_obj = {
+                'searchQuery': query,
+                'maxResults': max_results,
+                'maxItems': max_results,
+                'queries': [query],
+            }
+            if hl and hl != 'any':
+                body_obj['language'] = hl
+                body_obj['hl'] = hl
+            if gl and gl != 'any':
+                body_obj['countryCode'] = gl
+                body_obj['gl'] = gl
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(body_obj).encode('utf-8'),
+                headers={
+                    'User-Agent': 'YTSearchPro/2.0',
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json',
+                    'Authorization': f'Bearer {token}',
+                },
+                method='POST',
+            )
+            try:
+                with urllib.request.urlopen(req, context=_ssl_ctx, timeout=90) as resp:
+                    data = json.loads(resp.read().decode('utf-8'))
+                    self._send_json(200, {'raw': _normalize_apify(data), 'upstreamStatus': resp.getcode()})
+            except urllib.error.HTTPError as e:
+                mapped = _map_upstream_error(e.code, e.read(), 'Apify')
+                self._send_json(e.code, {'error': mapped})
+            except urllib.error.URLError as e:
+                self._send_api_error(502, 'network', 'Could not reach Apify.', str(e.reason))
+            except Exception as e:
+                self._send_api_error(500, 'upstream', 'Apify search failed.', str(e))
+            return
+
+        self._send_api_error(400, 'upstream', f'Unknown engine: {engine}')
+
+    def _handle_test(self):
+        try:
+            payload = self._read_json_body()
+        except Exception:
+            self._send_api_error(400, 'upstream', 'Invalid JSON body.')
+            return
+
+        engine = (payload.get('engine') or 'serpapi').strip().lower()
+        override_key = (payload.get('apiKey') or '').strip()
+
+        if os.environ.get('MOCK_SEARCH') == '1':
+            if override_key == 'MOCK_401':
+                self._send_api_error(401, 'auth', f'{engine.upper()} rejected the key.')
+                return
+            self._send_json(200, {'ok': True, 'account': f'mock-{engine}@local', 'searchesLeft': 99})
+            return
+
+        if engine == 'serpapi':
+            key = override_key or os.environ.get('SERPAPI_API_KEY', '').strip()
+            if not key:
+                self._send_api_error(401, 'auth', 'SerpAPI key is not configured.')
+                return
+            url = f"https://serpapi.com/account.json?{urllib.parse.urlencode({'api_key': key})}"
+            req = urllib.request.Request(url, headers={'User-Agent': 'YTSearchPro/2.0', 'Accept': 'application/json'})
+            try:
+                with urllib.request.urlopen(req, context=_ssl_ctx, timeout=30) as resp:
+                    data = json.loads(resp.read().decode('utf-8'))
+                    self._send_json(200, {
+                        'ok': True,
+                        'account': data.get('account_email') or 'SerpAPI account',
+                        'searchesLeft': data.get('total_searches_left'),
+                    })
+            except urllib.error.HTTPError as e:
+                mapped = _map_upstream_error(e.code, e.read(), 'SerpAPI')
+                self._send_json(e.code, {'error': mapped})
+            except urllib.error.URLError as e:
+                self._send_api_error(502, 'network', 'Could not reach SerpAPI.', str(e.reason))
+            return
+
+        if engine == 'apify':
+            token = override_key or os.environ.get('APIFY_API_TOKEN', '').strip()
+            if not token:
+                self._send_api_error(401, 'auth', 'Apify token is not configured.')
+                return
+            req = urllib.request.Request(
+                'https://api.apify.com/v2/users/me',
+                headers={
+                    'User-Agent': 'YTSearchPro/2.0',
+                    'Accept': 'application/json',
+                    'Authorization': f'Bearer {token}',
+                },
+            )
+            try:
+                with urllib.request.urlopen(req, context=_ssl_ctx, timeout=30) as resp:
+                    data = json.loads(resp.read().decode('utf-8'))
+                    user = data.get('data') or data
+                    self._send_json(200, {
+                        'ok': True,
+                        'account': user.get('username') or user.get('email') or 'Apify account',
+                    })
+            except urllib.error.HTTPError as e:
+                mapped = _map_upstream_error(e.code, e.read(), 'Apify')
+                self._send_json(e.code, {'error': mapped})
+            except urllib.error.URLError as e:
+                self._send_api_error(502, 'network', 'Could not reach Apify.', str(e.reason))
+            return
+
+        self._send_api_error(400, 'upstream', f'Unknown engine: {engine}')
 
     def do_GET(self):
-        if self.path.startswith('/proxy?url='):
-            target_url = urllib.parse.unquote(self.path.split('/proxy?url=', 1)[1])
-            self._proxy_request(target_url, method='GET')
-        elif self.path == '/api/config':
+        if not self._check_host():
+            self.send_error(403, 'Forbidden Host')
+            return
+
+        path = urllib.parse.urlparse(self.path).path
+
+        if path == '/api/config':
             cfg = {
-                'serpApiKey': os.environ.get('SERPAPI_API_KEY', ''),
-                'apifyToken': os.environ.get('APIFY_API_TOKEN', ''),
-                'apifyActorId': os.environ.get('APIFY_ACTOR_ID', 'streamers/youtube-scraper')
+                'serpConfigured': bool(os.environ.get('SERPAPI_API_KEY', '').strip()),
+                'apifyConfigured': bool(os.environ.get('APIFY_API_TOKEN', '').strip()),
+                'apifyActorId': os.environ.get('APIFY_ACTOR_ID', 'streamers/youtube-scraper') or 'streamers/youtube-scraper',
             }
-            body = json.dumps(cfg).encode('utf-8')
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/json')
-            self.send_header('Content-Length', str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-        else:
-            super().do_GET()
+            self._send_json(200, cfg)
+            return
+
+        if path == '/api/lists':
+            lists_path = get_lists_path()
+            if not os.path.exists(lists_path):
+                self._send_json(200, [])
+                return
+            try:
+                with open(lists_path, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                self._send_json(200, data if isinstance(data, list) else [])
+            except Exception as e:
+                self._send_api_error(500, 'upstream', f'Failed to read lists.json: {e}')
+            return
+
+        if path in STATIC_EXACT_ALLOWLIST:
+            rel = STATIC_EXACT_ALLOWLIST[path]
+            self._serve_static_file(rel, inject_token=(rel == 'index.html'))
+            return
+
+        if path.startswith('/fonts/') or path.startswith('/assets/'):
+            self._serve_static_file(path.lstrip('/'), inject_token=False)
+            return
+
+        self.send_error(404, 'Not Found')
 
     def do_POST(self):
-        if self.path.startswith('/proxy?url='):
-            target_url = urllib.parse.unquote(self.path.split('/proxy?url=', 1)[1])
-            content_length = int(self.headers.get('Content-Length', 0))
-            post_data = self.rfile.read(content_length) if content_length else None
-            self._proxy_request(target_url, method='POST', post_data=post_data)
-        elif self.path == '/api/config':
-            content_length = int(self.headers.get('Content-Length', 0))
-            post_data = self.rfile.read(content_length) if content_length else b'{}'
+        if not self._check_host() or not self._check_origin():
+            self.send_error(403, 'Forbidden')
+            return
+
+        path = urllib.parse.urlparse(self.path).path
+        if not path.startswith('/api/'):
+            self.send_error(404, 'Not Found')
+            return
+
+        if not self._check_app_token():
+            self._send_api_error(403, 'auth', 'Missing or invalid X-App-Token.')
+            return
+
+        if path == '/api/config':
             try:
-                data = json.loads(post_data.decode('utf-8'))
-                serp = data.get('serpApiKey', '')
-                apify = data.get('apifyToken', '')
-                actor = data.get('apifyActorId', 'streamers/youtube-scraper')
-                save_env_keys(serp, apify, actor)
-                body = json.dumps({'ok': True}).encode('utf-8')
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/json')
-                self.send_header('Content-Length', str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                data = self._read_json_body()
+                save_env_keys(data if isinstance(data, dict) else {})
+                self._send_json(200, {
+                    'ok': True,
+                    'serpConfigured': bool(os.environ.get('SERPAPI_API_KEY', '').strip()),
+                    'apifyConfigured': bool(os.environ.get('APIFY_API_TOKEN', '').strip()),
+                    'apifyActorId': os.environ.get('APIFY_ACTOR_ID', 'streamers/youtube-scraper') or 'streamers/youtube-scraper',
+                })
             except Exception as e:
-                self._send_json_error(500, f'Failed to save config: {e}')
-        else:
-            self.send_response(405)
-            self.end_headers()
+                self._send_api_error(500, 'upstream', f'Failed to save config: {e}')
+            return
+
+        if path == '/api/search':
+            self._handle_search()
+            return
+
+        if path == '/api/test':
+            self._handle_test()
+            return
+
+        self.send_error(404, 'Not Found')
+
+    def do_PUT(self):
+        if not self._check_host() or not self._check_origin():
+            self.send_error(403, 'Forbidden')
+            return
+
+        path = urllib.parse.urlparse(self.path).path
+        if not path.startswith('/api/'):
+            self.send_error(404, 'Not Found')
+            return
+
+        if not self._check_app_token():
+            self._send_api_error(403, 'auth', 'Missing or invalid X-App-Token.')
+            return
+
+        if path == '/api/lists':
+            try:
+                data = self._read_json_body()
+                if not isinstance(data, list):
+                    self._send_api_error(400, 'upstream', 'Expected a JSON array of lists.')
+                    return
+                lists_path = get_lists_path()
+                data_dir = os.path.dirname(lists_path)
+                os.makedirs(data_dir, exist_ok=True)
+                fd, tmp_path = tempfile.mkstemp(prefix='.lists_', suffix='.tmp', dir=data_dir)
+                try:
+                    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                        json.dump(data, f, indent=2)
+                    os.replace(tmp_path, lists_path)
+                except Exception:
+                    if os.path.exists(tmp_path):
+                        os.unlink(tmp_path)
+                    raise
+                self._send_json(200, {'ok': True, 'count': len(data)})
+            except Exception as e:
+                self._send_api_error(500, 'upstream', f'Failed to save lists: {e}')
+            return
+
+        self.send_error(404, 'Not Found')
 
 
 class ThreadingHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
@@ -195,9 +595,10 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 
 def run_server(port=PORT):
-    with ThreadingHTTPServer(('', port), ProxyHTTPRequestHandler) as httpd:
-        print(f'Serving at http://localhost:{port}  (CORS proxy enabled)')
+    with ThreadingHTTPServer(('127.0.0.1', port), AppHTTPRequestHandler) as httpd:
+        print(f'Serving at http://127.0.0.1:{port} (local-only, token-protected)')
         httpd.serve_forever()
+
 
 if __name__ == '__main__':
     run_server()

@@ -1,0 +1,185 @@
+{
+  "search_metadata": { "status": "Success" },
+  "video_results": [
+    {
+      "title": "I replaced Copilot with a LOCAL LLM workflow for 30 days",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0001",
+      "channel": { "name": "ByteForge Labs" },
+      "length": "18:42",
+      "views": 412300,
+      "published_date": "3 days ago",
+      "description": "Running LM Studio and Ollama locally for an offline coding workflow with benchmarks.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0001/hqdefault.jpg" }
+    },
+    {
+      "title": "LM Studio vs Ollama: which local AI coding setup wins?",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0002",
+      "channel": { "name": "Local Models Weekly" },
+      "length": "24:10",
+      "views": 389000,
+      "published_date": "1 week ago",
+      "description": "Side-by-side workflow comparison on a laptop GPU: speed, context, and editor plugins.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0002/hqdefault.jpg" }
+    },
+    {
+      "title": "Build a private AI pair programmer with Ollama workflow",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0003",
+      "channel": { "name": "DevRig" },
+      "length": "15:28",
+      "views": 203400,
+      "published_date": "2 weeks ago",
+      "description": "Step-by-step local AI coding assistant workflow using Ollama and VS Code.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0003/hqdefault.jpg" }
+    },
+    {
+      "title": "Local AI coding assistant on a Mac: full workflow",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0004",
+      "channel": { "name": "Terminal Tales" },
+      "length": "21:05",
+      "views": 156800,
+      "published_date": "5 days ago",
+      "description": "LM Studio setup on Apple Silicon with a clean daily coding workflow.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0004/hqdefault.jpg" }
+    },
+    {
+      "title": "Ollama in VS Code: 10 tips for a faster workflow",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0005",
+      "channel": { "name": "CodeCraft Studio" },
+      "length": "12:14",
+      "views": 98400,
+      "published_date": "2 days ago",
+      "description": "Practical autocomplete and chat workflow tips for local AI coding.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0005/hqdefault.jpg" }
+    },
+    {
+      "title": "LM Studio server mode for local AI coding assistants",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0006",
+      "channel": { "name": "OpenWeights TV" },
+      "length": "14:50",
+      "views": 74200,
+      "published_date": "3 weeks ago",
+      "description": "Configure LM Studio local endpoints and prompt templates for your workflow.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0006/hqdefault.jpg" }
+    },
+    {
+      "title": "Stop paying for cloud AI: Ollama local coding workflow",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0007",
+      "channel": { "name": "StackBench" },
+      "length": "19:33",
+      "views": 265100,
+      "published_date": "6 days ago",
+      "description": "Budget hardware guide for running Ollama as a daily coding assistant.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0007/hqdefault.jpg" }
+    },
+    {
+      "title": "The only LM Studio workflow you need for local coding",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0008",
+      "channel": { "name": "Kernel & Coffee" },
+      "length": "16:08",
+      "views": 112900,
+      "published_date": "4 days ago",
+      "description": "Clean LM Studio setup with model quantization notes and editor integration.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0008/hqdefault.jpg" }
+    },
+    {
+      "title": "Sponsored: Top cloud AI tools vs Ollama workflow",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0009",
+      "channel": { "name": "TechPromo Daily" },
+      "length": "11:45",
+      "views": 54000,
+      "published_date": "1 week ago",
+      "description": "Includes a sponsored segment plus a quick Ollama workflow overview.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0009/hqdefault.jpg" }
+    },
+    {
+      "title": "Running a coding model on 12GB GPU with Ollama",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0010",
+      "channel": { "name": "VRAM Watch" },
+      "length": "17:22",
+      "views": 134500,
+      "published_date": "2 weeks ago",
+      "description": "Memory tuning and Ollama workflow benchmarks on consumer GPUs.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0010/hqdefault.jpg" }
+    },
+    {
+      "title": "My minimalist local AI coding workflow (LM Studio)",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0011",
+      "channel": { "name": "Quiet Terminal" },
+      "length": "10:19",
+      "views": 63800,
+      "published_date": "3 days ago",
+      "description": "Zero-bloat LM Studio coding workflow for solo developers.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0011/hqdefault.jpg" }
+    },
+    {
+      "title": "Ollama + Neovim local AI coding assistant workflow",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0012",
+      "channel": { "name": "VimGuild" },
+      "length": "22:47",
+      "views": 88200,
+      "published_date": "1 month ago",
+      "description": "Complete Neovim plugin configuration for an offline Ollama workflow.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0012/hqdefault.jpg" }
+    },
+    {
+      "title": "Testing Qwen Coder locally in LM Studio",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0013",
+      "channel": { "name": "ModelLab" },
+      "length": "13:55",
+      "views": 178400,
+      "published_date": "1 day ago",
+      "description": "Real-world refactoring workflow inside LM Studio on a workstation.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0013/hqdefault.jpg" }
+    },
+    {
+      "title": "Offline AI coding assistant for travel with Ollama",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0014",
+      "channel": { "name": "NomadCompiler" },
+      "length": "09:40",
+      "views": 41900,
+      "published_date": "3 weeks ago",
+      "description": "Battery-friendly Ollama coding workflow on a thin-and-light laptop.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0014/hqdefault.jpg" }
+    },
+    {
+      "title": "Streamed: Building a local AI coding workflow with LM Studio",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0015",
+      "channel": { "name": "LiveCodeBench" },
+      "length": "48:12",
+      "views": 29500,
+      "published_date": "Streamed 5 days ago",
+      "description": "Live debugging session using LM Studio as a local coding assistant.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0015/hqdefault.jpg" }
+    },
+    {
+      "title": "Why I switched back from cloud AI to local Ollama",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0016",
+      "channel": { "name": "DeepStack" },
+      "length": "15:03",
+      "views": 144200,
+      "published_date": "2 months ago",
+      "description": "Six-month retrospective on privacy, latency, and local coding workflow.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0016/hqdefault.jpg" }
+    },
+    {
+      "title": "LM Studio 0.3 workflow deep dive for Python & TypeScript",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0017",
+      "channel": { "name": "PolyglotDev" },
+      "length": "20:30",
+      "views": 91600,
+      "published_date": "6 months ago",
+      "description": "Comparing Python and TypeScript code generation in LM Studio.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0017/hqdefault.jpg" }
+    },
+    {
+      "title": "Local AI coding pair: Ollama vs cloud assistants",
+      "link": "https://www.youtube.com/watch?v=MOCKvid0018",
+      "channel": { "name": "SiliconNotes" },
+      "length": "14:12",
+      "views": 52700,
+      "published_date": "",
+      "description": "Practical workflow notes for pairing Ollama with your editor.",
+      "thumbnail": { "static": "https://i.ytimg.com/vi/MOCKvid0018/hqdefault.jpg" }
+    }
+  ]
+}

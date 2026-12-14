@@ -991,6 +991,16 @@ kbd {
   margin-bottom: 8px;
   flex-wrap: wrap;
 }
+.query-reads {
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  margin: 0 0 8px;
+}
+.query-reads b.m { color: var(--green-text); font-weight: 600; }
+.query-reads b.a { color: var(--blue); font-weight: 600; }
+.query-reads b.x { color: var(--orange); font-weight: 600; }
+.query-reads b.n { color: var(--rose); font-weight: 600; }
 .query-preview-label {
   font-size: 0.72rem;
   font-weight: 700;

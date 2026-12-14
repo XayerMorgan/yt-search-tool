@@ -7,6 +7,17 @@ import server
 def start_server():
     server.run_server(port=8042)
 
+def get_storage_dir():
+    if sys.platform == 'win32':
+        base = os.environ.get('APPDATA') or os.path.expanduser('~')
+    elif sys.platform == 'darwin':
+        base = os.path.join(os.path.expanduser('~'), 'Library', 'Application Support')
+    else:
+        base = os.environ.get('XDG_DATA_HOME') or os.path.join(os.path.expanduser('~'), '.local', 'share')
+    path = os.path.join(base, 'YT-Search-Pro')
+    os.makedirs(path, exist_ok=True)
+    return path
+
 def main():
     # Start proxy and static server in background daemon thread
     server_thread = threading.Thread(target=start_server, daemon=True)
@@ -15,11 +26,12 @@ def main():
     # Wait briefly for server to bind
     time.sleep(0.5)
 
-    url = 'http://localhost:8042'
+    url = 'http://127.0.0.1:8042'
     
     # Try launching with native pywebview desktop window
     try:
         import webview
+        storage_dir = get_storage_dir()
         webview.create_window(
             title='YouTube Advanced Search Pro',
             url=url,
@@ -27,7 +39,7 @@ def main():
             height=850,
             min_size=(900, 600)
         )
-        webview.start()
+        webview.start(private_mode=False, storage_path=storage_dir)
     except Exception as e:
         print(f"pywebview GUI error ({e}), falling back to default browser...")
         import webbrowser

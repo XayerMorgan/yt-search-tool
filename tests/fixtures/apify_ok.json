@@ -1,0 +1,35 @@
+[
+  {
+    "id": "MOCKvid1001",
+    "title": "FastAPI vs Django: building a modern Python API workflow",
+    "url": "https://www.youtube.com/watch?v=MOCKvid1001",
+    "thumbnailUrl": "https://i.ytimg.com/vi/MOCKvid1001/hqdefault.jpg",
+    "channelName": "PyCraft Academy",
+    "duration": "16:20",
+    "viewCount": 128400,
+    "uploadDate": "2026-12-01",
+    "description": "Comparing FastAPI and Django REST workflows for production services."
+  },
+  {
+    "id": "MOCKvid1002",
+    "title": "FastAPI async patterns in Python 3.13",
+    "url": "https://www.youtube.com/watch?v=MOCKvid1002",
+    "thumbnailUrl": "https://i.ytimg.com/vi/MOCKvid1002/hqdefault.jpg",
+    "channelName": "AsyncByte",
+    "duration": "19:05",
+    "viewCount": 84200,
+    "uploadDate": "4 days ago",
+    "description": "Clean dependency injection and async database sessions in FastAPI."
+  },
+  {
+    "id": "MOCKvid1003",
+    "title": "Django 5.1 admin and ORM deep dive",
+    "url": "https://www.youtube.com/watch?v=MOCKvid1003",
+    "thumbnailUrl": "https://i.ytimg.com/vi/MOCKvid1003/hqdefault.jpg",
+    "channelName": "DjangoFoundry",
+    "duration": "23:40",
+    "viewCount": 67100,
+    "uploadDate": "2 weeks ago",
+    "description": "Batteries-included web development with Django."
+  }
+]

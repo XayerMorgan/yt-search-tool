@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="app-token" content="__APP_TOKEN__">
   <title>YT Search Pro — Advanced YouTube Search Tool</title>
   <meta name="description" content="Advanced YouTube search with OR, AND, XAND, XOR, and negative boolean operators. Curate results, preview videos, and manage saved URL lists locally.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -247,7 +248,7 @@
         </div>
 
         <!-- Live Query Preview -->
-        <div class="query-preview" aria-live="polite">
+        <div class="query-preview">
           <div class="query-preview-top">
             <span class="query-preview-label">Effective Query</span>
             <div class="query-preview-meta" id="query-preview-meta"></div>
@@ -255,6 +256,7 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
             </button>
           </div>
+          <p id="query-reads" class="query-reads" aria-live="polite" hidden></p>
           <code id="query-preview-text" class="empty">Add a base query or operator terms above to preview your search…</code>
         </div>
 
@@ -440,6 +442,7 @@
           </div>
         </div>
 
+        <div id="results-banner-area"></div>
         <div id="results-grid" class="results-list-view"></div>
       </div>
     </section><!-- /panel-results -->
@@ -456,6 +459,9 @@
             <p class="panel-subtitle" id="lists-summary-subtitle">Organize, search, import, and export your curated YouTube URL collections.</p>
           </div>
           <div class="panel-actions">
+            <button type="button" class="btn btn-ghost btn-sm" id="import-lists-btn">Import JSON</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="export-all-lists-btn">Export All</button>
+            <input type="file" id="import-lists-input" accept=".json,application/json" hidden>
             <button type="button" class="btn btn-primary" id="create-list-btn">
               <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
               New List
@@ -849,7 +855,6 @@
 <!-- ── Toast Container ── -->
 <div id="toast-container" role="region" aria-label="Notifications" aria-live="polite" aria-atomic="false"></div>
 
-<script src="crypto.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
