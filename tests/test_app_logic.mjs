@@ -158,3 +158,17 @@ test('parseNumericStat and extractVideoId handle edge cases', () => {
   assert.equal(extractVideoId('https://www.youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
   assert.equal(extractVideoId('not-a-url'), '');
 });
+
+test('ResultsManager.setKept patches in-place in all-filter view without full render', () => {
+  const { App, ResultsManager } = loadAppSandbox();
+  App.state.resultsFilter = 'all';
+  App.state.results = [{ id: 'vid1', kept: null, url: 'https://youtu.be/aaaaaaaaaaa' }];
+  let renderCalls = 0;
+  let patchCalls = 0;
+  ResultsManager.render = () => { renderCalls++; };
+  ResultsManager.patchCardState = () => { patchCalls++; return true; };
+  ResultsManager.setKept('vid1', true);
+  assert.equal(App.state.results[0].kept, true);
+  assert.equal(patchCalls, 1);
+  assert.equal(renderCalls, 0);
+});

@@ -1642,21 +1642,65 @@ const ResultsManager = {
     return card;
   },
 
+  patchCardState(id) {
+    const result = App.state.results.find(r => r.id === id);
+    if (!result) return false;
+    const card = document.querySelector(`#results-grid .result-card[data-id="${CSS.escape(id)}"]`);
+    if (!card) return false;
+    const isKept = result.kept === true;
+    const isDismissed = result.kept === false;
+    card.classList.toggle('kept', isKept);
+    card.classList.toggle('dismissed', isDismissed);
+
+    const thumbWrap = card.querySelector('.result-thumb-wrap');
+    if (thumbWrap) {
+      let badge = thumbWrap.querySelector('.kept-glass-badge');
+      if (isKept && !badge) {
+        badge = document.createElement('span');
+        badge.className = 'kept-glass-badge';
+        badge.textContent = '✓ Kept';
+        thumbWrap.appendChild(badge);
+      } else if (!isKept && badge) {
+        badge.remove();
+      }
+    }
+
+    const keepBtn = card.querySelector('.btn-keep');
+    if (keepBtn) {
+      keepBtn.classList.toggle('active', isKept);
+      keepBtn.setAttribute('aria-pressed', String(isKept));
+      keepBtn.title = isKept ? 'Unmark kept' : 'Keep';
+    }
+    const dismissBtn = card.querySelector('.btn-dismiss');
+    if (dismissBtn) {
+      dismissBtn.classList.toggle('active', isDismissed);
+      dismissBtn.setAttribute('aria-pressed', String(isDismissed));
+      dismissBtn.title = isDismissed ? 'Restore' : 'Hide';
+    }
+    return true;
+  },
+
   setKept(id, kept, offerUndo = false) {
     const result = App.state.results.find(r => r.id === id);
     if (!result) return;
     const prev = result.kept;
     result.kept = kept;
-    this.render();
-    this.updateBadge();
+    const syncUI = () => {
+      if (App.state.resultsFilter === 'all' && this.patchCardState(id)) {
+        this.updateStats();
+      } else {
+        this.render();
+      }
+      this.updateBadge();
+    };
+    syncUI();
 
     if (offerUndo && kept === false) {
       Toast.show('Video dismissed.', 'info', 4500, {
         label: 'Undo',
         onClick: () => {
           result.kept = prev;
-          this.render();
-          this.updateBadge();
+          syncUI();
         }
       });
     }

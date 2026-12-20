@@ -45,6 +45,22 @@ def get_base_dir():
     return os.path.dirname(os.path.abspath(__file__))
 
 
+def load_app_version():
+    try:
+        vpath = os.path.join(get_base_dir(), 'VERSION')
+        if os.path.isfile(vpath):
+            with open(vpath, 'r', encoding='utf-8') as f:
+                v = f.read().strip()
+                if v:
+                    return v
+    except Exception:
+        pass
+    return '2.2.0'
+
+
+APP_VERSION = load_app_version()
+
+
 def get_data_dir():
     # Keep .env and lists.json next to the executable if frozen, or next to script
     if getattr(sys, 'frozen', False):
@@ -214,7 +230,7 @@ def _map_upstream_error(status, body_bytes, engine):
 
 
 class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
-    server_version = 'YTSearchPro/2.0'
+    server_version = f'YTSearchPro/{APP_VERSION}'
 
     def log_message(self, format, *args):
         pass
@@ -283,7 +299,11 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
             data = f.read()
 
         if inject_token:
-            text = data.decode('utf-8').replace('__APP_TOKEN__', APP_TOKEN)
+            text = (
+                data.decode('utf-8')
+                .replace('__APP_TOKEN__', APP_TOKEN)
+                .replace('__APP_VERSION__', APP_VERSION)
+            )
             data = text.encode('utf-8')
 
         ctype, _ = mimetypes.guess_type(target)
@@ -517,6 +537,7 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
 
         if path == '/api/config':
             cfg = {
+                'version': APP_VERSION,
                 'serpConfigured': bool(os.environ.get('SERPAPI_API_KEY', '').strip()),
                 'apifyConfigured': bool(os.environ.get('APIFY_API_TOKEN', '').strip()),
                 'apifyActorId': os.environ.get('APIFY_ACTOR_ID', 'streamers/youtube-scraper') or 'streamers/youtube-scraper',

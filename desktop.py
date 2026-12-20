@@ -44,7 +44,7 @@ def main():
         import webview
         storage_dir = get_storage_dir()
         webview.create_window(
-            title='YouTube Advanced Search Pro',
+            title=f'YT Search Pro v{server.APP_VERSION}',
             url=url,
             width=1440,
             height=900,

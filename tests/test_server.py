@@ -196,6 +196,20 @@ class ServerTestCase(unittest.TestCase):
         self.assertTrue(ready)
         self.assertLess(elapsed_ms, 200.0)
 
+    def test_version_qc_parity(self):
+        with open(os.path.join(server.get_base_dir(), 'VERSION'), 'r', encoding='utf-8') as f:
+            expected = f.read().strip()
+        self.assertEqual(server.APP_VERSION, expected)
+
+        st_cfg, _, cfg_raw = self._req('GET', '/api/config')
+        self.assertEqual(st_cfg, 200)
+        self.assertEqual(json.loads(cfg_raw).get('version'), expected)
+
+        st_idx, _, idx_raw = self._req('GET', '/')
+        self.assertEqual(st_idx, 200)
+        self.assertIn(f'v{expected}'.encode('utf-8'), idx_raw)
+        self.assertNotIn(b'__APP_VERSION__', idx_raw)
+
 
 if __name__ == '__main__':
     unittest.main()
