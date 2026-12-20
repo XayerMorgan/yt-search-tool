@@ -115,6 +115,44 @@ function thumbFromUrl(url) {
   return id ? `https://img.youtube.com/vi/${id}/mqdefault.jpg` : '';
 }
 
+function buildYoutubePlaylistUrl(items, maxVideos = 50) {
+  const ids = [];
+  const seen = new Set();
+  for (const item of (items || [])) {
+    const id = extractVideoId(item?.url || '') || (typeof item?.id === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(item.id) ? item.id : '');
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+      if (ids.length >= maxVideos) break;
+    }
+  }
+  if (!ids.length) return { url: '', count: 0, truncated: false };
+  const totalUnique = new Set(
+    (items || []).map(i => extractVideoId(i?.url || '') || (typeof i?.id === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(i.id) ? i.id : '')).filter(Boolean)
+  ).size;
+  return {
+    url: `https://www.youtube.com/watch_videos?video_ids=${ids.join(',')}`,
+    count: ids.length,
+    truncated: totalUnique > maxVideos
+  };
+}
+
+function openYoutubePlaylist(items, label = 'collection') {
+  const pl = buildYoutubePlaylistUrl(items, 50);
+  if (!pl.url) {
+    Toast.show(`No playable YouTube video IDs in ${label}.`, 'warn');
+    return false;
+  }
+  window.open(pl.url, '_blank', 'noopener,noreferrer');
+  Toast.show(
+    pl.truncated
+      ? `Opened instant YouTube playlist (first ${pl.count} videos — YouTube anonymous playlist limit).`
+      : `Opened ${pl.count} video${pl.count !== 1 ? 's' : ''} as an instant YouTube playlist.`,
+    'success'
+  );
+  return true;
+}
+
 function highlightText(text, terms) {
   const safe = escapeHtml(text || '');
   if (!terms || !terms.length) return safe;
@@ -1797,6 +1835,9 @@ const ResultsManager = {
           <button type="button" class="btn-icon btn-copy-one" title="Copy video URL" aria-label="Copy video URL">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
           </button>
+          ${result.channel ? `<button type="button" class="btn-icon btn-exclude-channel" title="Exclude channel “${escapeHtml(result.channel)}”" aria-label="Exclude channel ${escapeHtml(result.channel)}">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+          </button>` : ''}
           <a href="${escapeHtml(result.url)}" target="_blank" rel="noopener noreferrer" class="btn-icon" title="Open on YouTube" aria-label="Open on YouTube">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
           </a>
@@ -1819,7 +1860,46 @@ const ResultsManager = {
       else this.setKept(result.id, false, true);
     });
     card.querySelector('.btn-copy-one').addEventListener('click', () => copyToClipboard(result.url));
+    card.querySelector('.btn-exclude-channel')?.addEventListener('click', () => {
+      this.excludeChannel(result.channel);
+    });
     return card;
+  },
+
+  excludeChannel(channelName) {
+    const clean = String(channelName || '').trim();
+    if (!clean) return 0;
+    const addedTag = TagInputs.addTag('negative', clean);
+    if (addedTag) QueryBuilder.updatePreview();
+
+    const lower = clean.toLowerCase();
+    const affected = App.state.results.filter(r => (r.channel || '').trim().toLowerCase() === lower && r.kept !== false);
+    const prevStates = affected.map(r => [r, r.kept]);
+    affected.forEach(r => {
+      r.kept = false;
+      App.state.selected.delete(r.id);
+    });
+    this.render();
+    this.updateBadge();
+
+    Toast.show(
+      `Excluded channel "${clean}" (${affected.length} video${affected.length !== 1 ? 's' : ''} hidden).`,
+      'info',
+      5000,
+      {
+        label: 'Undo',
+        onClick: () => {
+          if (addedTag) {
+            TagInputs.removeTag('negative', clean);
+            QueryBuilder.updatePreview();
+          }
+          prevStates.forEach(([r, st]) => { r.kept = st; });
+          this.render();
+          this.updateBadge();
+        }
+      }
+    );
+    return affected.length;
   },
 
   patchCardState(id) {
@@ -2481,6 +2561,10 @@ const ListsManager = {
       </div>
       <div class="list-accordion-body">
         <div class="list-body-toolbar">
+          <button type="button" class="btn btn-primary btn-sm btn-play-list" ${allItems.length ? '' : 'disabled'}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            Play All on YouTube
+          </button>
           <button type="button" class="btn btn-blue btn-sm btn-export-list" ${allItems.length ? '' : 'disabled'}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             Export / Download
@@ -2535,6 +2619,9 @@ const ListsManager = {
     });
 
     div.querySelector('.btn-delete-list').addEventListener('click', () => this.deleteList(name));
+    div.querySelector('.btn-play-list').addEventListener('click', () => {
+      openYoutubePlaylist(allItems, `list "${name}"`);
+    });
     div.querySelector('.btn-export-list').addEventListener('click', () => {
       ExportManager.open(allItems, `list "${name}"`, name);
     });
@@ -3032,6 +3119,13 @@ const CollectionTray = {
       ExportManager.sourceName = name.toLowerCase().replace(/[^a-z0-9-_]+/g, '-') || 'youtube-collection';
       ExportManager.download();
     });
+
+    $('tray-play-all-btn')?.addEventListener('click', () => {
+      const name = this.getActiveListName() || 'collection';
+      const items = this.getActiveItems();
+      if (!items.length) { Toast.show('Active list is empty.', 'warn'); return; }
+      openYoutubePlaylist(items, `list "${name}"`);
+    });
   },
 
   getActiveListName() {
@@ -3124,6 +3218,7 @@ const CollectionTray = {
 
     const items = this.getActiveItems();
     if (expLabel) expLabel.textContent = `EXPORT ${items.length} VIDEO${items.length !== 1 ? 'S' : ''}`;
+    if ($('tray-play-all-btn')) $('tray-play-all-btn').disabled = items.length === 0;
 
     const latestAll = [...items].reverse();
     const thumbs = latestAll.slice(0, 3);

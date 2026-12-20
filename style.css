@@ -1341,6 +1341,7 @@ mark.hl { background: transparent; color: var(--accent-300); font-weight: 700; }
 .tray-export-formats { width: 100%; justify-content: space-between; }
 .tray-export-formats .seg-chip { flex: 1; justify-content: center; }
 .tray-export-btns { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
+.tray-play-all-btn { width: 100%; }
 
 /* Fly-to-mosaic ghost */
 .fly-thumb-ghost {

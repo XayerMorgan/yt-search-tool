@@ -8,10 +8,10 @@ function loadAppSandbox() {
   const storage = new Map();
   const sandbox = {
     console,
-    setTimeout,
-    clearTimeout,
-    setInterval,
-    clearInterval,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
     Date,
     RegExp,
     JSON,
@@ -55,7 +55,7 @@ function loadAppSandbox() {
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    code + '\n;this.__EXPORTS = { App, QueryBuilder, ExportManager, ResultsManager, PresetsManager, parseNumericStat, formatNumber, extractVideoId, escapeHtml, highlightText };',
+    code + '\n;this.__EXPORTS = { App, QueryBuilder, ExportManager, ResultsManager, PresetsManager, buildYoutubePlaylistUrl, parseNumericStat, formatNumber, extractVideoId, escapeHtml, highlightText };',
     sandbox
   );
   return sandbox.__EXPORTS;
@@ -201,4 +201,44 @@ test('PresetsManager saves, updates, and deletes query templates', () => {
 
   PresetsManager.deletePreset('weekly ai');
   assert.equal(App.state.savedPresets.length, 0);
+});
+
+test('buildYoutubePlaylistUrl deduplicates IDs and respects 50-video YouTube cap', () => {
+  const { buildYoutubePlaylistUrl } = loadAppSandbox();
+  assert.equal(buildYoutubePlaylistUrl([]).url, '');
+
+  const dupes = [
+    { url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa' },
+    { url: 'https://youtu.be/aaaaaaaaaaa' },
+    { url: 'https://www.youtube.com/shorts/bbbbbbbbbbb' }
+  ];
+  const pl = buildYoutubePlaylistUrl(dupes);
+  assert.equal(pl.count, 2);
+  assert.equal(pl.truncated, false);
+  assert.equal(pl.url, 'https://www.youtube.com/watch_videos?video_ids=aaaaaaaaaaa,bbbbbbbbbbb');
+
+  const sixty = Array.from({ length: 60 }, (_, i) => ({
+    url: `https://youtu.be/vid${String(i).padStart(8, '0')}`
+  }));
+  const capped = buildYoutubePlaylistUrl(sixty);
+  assert.equal(capped.count, 50);
+  assert.equal(capped.truncated, true);
+});
+
+test('ResultsManager.excludeChannel adds NOT tag and hides all videos from that channel', () => {
+  const { App, ResultsManager } = loadAppSandbox();
+  App.state.results = [
+    { id: '1', channel: 'SpamTube', kept: null, url: 'https://youtu.be/aaaaaaaaaaa' },
+    { id: '2', channel: 'spamtube', kept: true, url: 'https://youtu.be/bbbbbbbbbbb' },
+    { id: '3', channel: 'GoodDev', kept: null, url: 'https://youtu.be/ccccccccccc' }
+  ];
+  App.state.selected = new Set(['1', '3']);
+  const count = ResultsManager.excludeChannel('SpamTube');
+  assert.equal(count, 2);
+  assert.ok(App.state.terms.negative.includes('SpamTube'));
+  assert.equal(App.state.results[0].kept, false);
+  assert.equal(App.state.results[1].kept, false);
+  assert.equal(App.state.results[2].kept, null);
+  assert.equal(App.state.selected.has('1'), false);
+  assert.equal(App.state.selected.has('3'), true);
 });
