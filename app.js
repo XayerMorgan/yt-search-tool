@@ -766,18 +766,21 @@ const QueryBuilder = {
       if (copyBtn) copyBtn.disabled = true;
     }
 
+    const readsRow = $('reads-row');
     if (readsEl) {
       const readsHtml = this.describe(App.state.terms);
       clearTimeout(this._readsTimer);
-      this._readsTimer = setTimeout(() => {
-        if (readsHtml) {
+      if (!readsHtml) {
+        readsEl.innerHTML = '';
+        readsEl.hidden = true;
+        if (readsRow) readsRow.hidden = true;
+      } else {
+        this._readsTimer = setTimeout(() => {
           readsEl.innerHTML = readsHtml;
           readsEl.hidden = false;
-        } else {
-          readsEl.innerHTML = '';
-          readsEl.hidden = true;
-        }
-      }, 600);
+          if (readsRow) readsRow.hidden = false;
+        }, 120);
+      }
     }
 
     if (metaEl) {
@@ -1484,11 +1487,16 @@ const ResultsManager = {
 
       grid.innerHTML = `<div class="empty-state">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-        <h3>No search results yet</h3>
-        <p>Build a boolean query in the Search tab to start curating YouTube videos.</p>
-        <button type="button" class="btn btn-primary" id="empty-go-search-btn">Go to Search Builder</button>
+        <h3>Ready to screen YouTube</h3>
+        <p>Type a query above, press <kbd>/</kbd> to focus search, or pick one of the starter examples to start curating.</p>
+        <button type="button" class="btn btn-primary" id="empty-go-search-btn">Focus Search Bar</button>
       </div>`;
-      $('empty-go-search-btn')?.addEventListener('click', () => Nav.go('search'));
+      $('empty-go-search-btn')?.addEventListener('click', () => {
+        Nav.go('search');
+        const inp = $('base-query-input');
+        inp?.focus();
+        inp?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
       return;
     }
 
@@ -2546,21 +2554,35 @@ const SettingsManager = {
     const apifyDot = $('seg-apify-dot');
     if (serpDot) serpDot.className = `status-dot ${hasSerp && !(App.state.keyNeedsAttention && engine === 'serpapi') ? 'ready' : 'unset'}`;
     if (apifyDot) apifyDot.className = `status-dot ${hasApify && !(App.state.keyNeedsAttention && engine === 'apify') ? 'ready' : 'unset'}`;
-    $$('[data-engine-btn]').forEach(btn => btn.classList.toggle('active', btn.dataset.engineBtn === engine));
+    $$('[data-engine-btn]').forEach(btn => {
+      const isAct = btn.dataset.engineBtn === engine;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-pressed', String(isAct));
+    });
 
+    const pillBtn = $('footer-engine-status');
     if (dot && text) {
+      let fullStatus = '';
       if (App.state.keyNeedsAttention) {
         dot.className = 'status-dot unset';
-        text.textContent = `${engineLabel} · key needs attention`;
+        text.textContent = 'Fix Key';
+        fullStatus = `${engineLabel} key needs attention — click to open Settings`;
       } else if (activeReady) {
         dot.className = 'status-dot ready';
-        text.textContent = `${engineLabel} Ready`;
+        text.textContent = engineLabel;
+        fullStatus = `${engineLabel} Ready — click to open Settings`;
       } else if (hasSerp || hasApify) {
         dot.className = 'status-dot unset';
-        text.textContent = `${engineLabel} key missing`;
+        text.textContent = 'No Key';
+        fullStatus = `${engineLabel} key missing — click to open Settings`;
       } else {
         dot.className = 'status-dot unset';
-        text.textContent = 'Add API Key';
+        text.textContent = 'Add Key';
+        fullStatus = 'Add API Key in Settings';
+      }
+      if (pillBtn) {
+        pillBtn.title = fullStatus;
+        pillBtn.setAttribute('aria-label', fullStatus);
       }
     }
 
@@ -2722,17 +2744,28 @@ const CollectionTray = {
           : App.state.results.filter(r => r.id === id);
         if (items.length) this.addItemsToActive(items);
       });
-      dz.addEventListener('click', () => {
+      const triggerDropClick = () => {
         const items = ResultsManager.getActionItems();
         if (items.length) this.addItemsToActive(items);
         else Toast.show('Select one or more videos first, then press A or click here.', 'info');
+      };
+      dz.addEventListener('click', triggerDropClick);
+      dz.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          triggerDropClick();
+        }
       });
     }
 
     $$('[data-tray-format]').forEach(btn => {
       btn.addEventListener('click', () => {
         App.state.trayExportFormat = btn.dataset.trayFormat;
-        $$('[data-tray-format]').forEach(b => b.classList.toggle('active', b === btn));
+        $$('[data-tray-format]').forEach(b => {
+          const isAct = b === btn;
+          b.classList.toggle('active', isAct);
+          b.setAttribute('aria-pressed', String(isAct));
+        });
       });
     });
 

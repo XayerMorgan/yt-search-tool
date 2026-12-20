@@ -6,7 +6,7 @@
   <meta name="app-token" content="__APP_TOKEN__">
   <title>YT Search Pro — Screening Room</title>
   <meta name="description" content="Advanced YouTube search with OR, AND, XAND, XOR, and negative boolean operators. Curate results, preview videos, and manage saved URL lists locally.">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <a href="#main-content" class="skip-link">Skip to main content</a>
@@ -225,7 +225,7 @@
 
           <!-- Reads As + Syntax -->
           <div class="query-preview">
-            <div class="reads-row">
+            <div class="reads-row" id="reads-row" hidden>
               <span class="query-preview-label">Reads as</span>
               <p id="query-reads" class="query-reads" aria-live="polite" hidden></p>
               <button type="button" class="link-btn show-syntax-btn" id="show-syntax-btn" hidden>Show syntax</button>
@@ -243,10 +243,10 @@
           <!-- Single-Row Filter Strip (synced with existing select IDs) -->
           <div class="filter-row" id="composer-filter-row">
             <div class="seg-group" role="group" aria-label="API Engine">
-              <button type="button" class="seg-chip active" data-engine-btn="serpapi">
+              <button type="button" class="seg-chip active" data-engine-btn="serpapi" aria-pressed="true">
                 <span class="status-dot unset" id="seg-serp-dot" aria-hidden="true"></span>SerpAPI
               </button>
-              <button type="button" class="seg-chip" data-engine-btn="apify">
+              <button type="button" class="seg-chip" data-engine-btn="apify" aria-pressed="false">
                 <span class="status-dot unset" id="seg-apify-dot" aria-hidden="true"></span>Apify
               </button>
             </div>
@@ -256,12 +256,12 @@
             </select>
 
             <div class="seg-group" role="group" aria-label="Upload Date">
-              <button type="button" class="seg-chip active" data-date-btn="any">Any</button>
-              <button type="button" class="seg-chip" data-date-btn="24h">24h</button>
-              <button type="button" class="seg-chip" data-date-btn="1w">Week</button>
-              <button type="button" class="seg-chip" data-date-btn="1m">Month</button>
-              <button type="button" class="seg-chip" data-date-btn="1y">Year</button>
-              <button type="button" class="seg-chip" data-date-btn="custom">Custom</button>
+              <button type="button" class="seg-chip active" data-date-btn="any" aria-pressed="true">Any</button>
+              <button type="button" class="seg-chip" data-date-btn="24h" aria-pressed="false">24h</button>
+              <button type="button" class="seg-chip" data-date-btn="1w" aria-pressed="false">Week</button>
+              <button type="button" class="seg-chip" data-date-btn="1m" aria-pressed="false">Month</button>
+              <button type="button" class="seg-chip" data-date-btn="1y" aria-pressed="false">Year</button>
+              <button type="button" class="seg-chip" data-date-btn="custom" aria-pressed="false">Custom</button>
             </div>
             <select class="sr-only-select" id="date-range-select" aria-label="Upload Date">
               <option value="any">Any time</option>
@@ -632,7 +632,7 @@
           <ul class="privacy-list">
             <li>
               <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-              <span>API keys stay strictly <strong>on your local machine</strong> (browser storage + local <code>.env</code>).</span>
+              <span>API keys stay strictly <strong>on your local machine</strong> inside <code>.env</code> (never in browser storage).</span>
             </li>
             <li>
               <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
@@ -662,7 +662,7 @@
 
       <div class="tray-mosaic" id="tray-mosaic" aria-hidden="true"></div>
 
-      <div class="tray-drop-zone" id="tray-drop-zone" tabindex="0">
+      <div class="tray-drop-zone" id="tray-drop-zone" role="button" tabindex="0" aria-label="Add selected videos to active collection">
         <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         <span>Drop videos here, or select and press <kbd>A</kbd></span>
       </div>
@@ -671,10 +671,10 @@
 
       <div class="tray-export-box">
         <div class="tray-export-label" id="tray-export-count">EXPORT 0 VIDEOS</div>
-        <div class="seg-group tray-export-formats" role="tablist" aria-label="Collection export format">
-          <button type="button" class="seg-chip active" data-tray-format="urls">URLs</button>
-          <button type="button" class="seg-chip" data-tray-format="markdown">Markdown</button>
-          <button type="button" class="seg-chip" data-tray-format="csv">CSV</button>
+        <div class="seg-group tray-export-formats" role="group" aria-label="Collection export format">
+          <button type="button" class="seg-chip active" data-tray-format="urls" aria-pressed="true">URLs</button>
+          <button type="button" class="seg-chip" data-tray-format="markdown" aria-pressed="false">Markdown</button>
+          <button type="button" class="seg-chip" data-tray-format="csv" aria-pressed="false">CSV</button>
         </div>
         <div class="tray-export-btns">
           <button type="button" class="btn btn-ghost btn-sm" id="tray-export-copy-btn">Copy</button>
@@ -901,6 +901,6 @@
 <!-- ── Toast Container ── -->
 <div id="toast-container" role="region" aria-label="Notifications" aria-live="polite" aria-atomic="false"></div>
 
-<script src="app.js"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

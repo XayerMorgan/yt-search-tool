@@ -301,24 +301,39 @@ body {
   gap: var(--s-2);
   width: 100%;
 }
+/* ── Scrollbars (Screening Room themed) ── */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-3) transparent;
+}
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--surface-3);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--line-strong); border: 2px solid transparent; background-clip: padding-box; }
+
 .status-pill {
   width: 100%;
-  padding: var(--s-1) var(--s-1);
+  padding: var(--s-1) 4px;
   border-radius: var(--r-2);
   border: 1px solid var(--line);
   background: var(--surface-2);
   color: var(--text-2);
   font-family: var(--font-ui);
-  font-size: var(--t-12);
+  font-size: 11px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   cursor: pointer;
   transition: border-color var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out);
 }
 .status-pill:hover { border-color: var(--line-strong); background: var(--surface-3); }
-.status-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 54px; }
+.status-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52px; }
 .status-dot { width: 8px; height: 8px; border-radius: var(--r-pill); flex-shrink: 0; }
 .status-dot.ready { background: var(--success); }
 .status-dot.unset { background: var(--accent-500); }
@@ -342,7 +357,7 @@ body {
   #main-content.desk-active #panel-results {
     margin-top: var(--s-5);
   }
-  .mobile-results-header { display: none; }
+  #main-content.desk-active .panel-header.mobile-results-header { display: none; }
 }
 .panel-inner { max-width: 1200px; margin: 0 auto; }
 
@@ -403,6 +418,13 @@ body {
   border-color: transparent;
 }
 .btn-primary:active:not(:disabled) { background: var(--accent-600); }
+.btn-primary:disabled {
+  background: var(--surface-2);
+  color: var(--text-3);
+  border-color: var(--line);
+  box-shadow: none;
+  opacity: 0.65;
+}
 .btn-ghost { background: transparent; border-color: var(--line); color: var(--text-2); }
 .btn-ghost:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 .btn-rose { background: color-mix(in oklch, var(--danger) 15%, transparent); border-color: color-mix(in oklch, var(--danger) 45%, transparent); color: var(--danger); }
@@ -650,6 +672,7 @@ kbd, .btn-kbd {
 /* ── Reads As + Syntax ── */
 .query-preview { display: flex; flex-direction: column; gap: 6px; }
 .reads-row { display: flex; align-items: baseline; gap: var(--s-3); flex-wrap: wrap; }
+.reads-row[hidden] { display: none; }
 .query-preview-label {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -1248,6 +1271,7 @@ mark.hl { background: transparent; color: var(--accent-300); font-weight: 700; }
 .callout-body { display: flex; flex-direction: column; gap: 2px; flex: 1; font-size: var(--t-13); }
 
 .empty-state {
+  grid-column: 1 / -1;
   text-align: center;
   padding: var(--s-7) var(--s-5);
   border: 1px dashed var(--line);
