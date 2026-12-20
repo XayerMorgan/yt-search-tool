@@ -55,6 +55,7 @@ python -m py_compile server.py desktop.py; if ($LASTEXITCODE -ne 0) { exit $LAST
 2. **Explicit Cascade Specificity:** Never place single-class responsive visibility overrides above their base layout class; scope responsive display overrides cleanly (e.g. `#main-content.desk-active .panel-header.mobile-results-header`) and confirm via headless render.
 3. **Static Asset Packaging Parity:** Whenever a new file is added to `STATIC_EXACT_ALLOWLIST` in `server.py`, update `build_windows.bat`, `build_mac.sh`, `.github/workflows/build.yml`, and `README.md` in the same pass so standalone `.exe`/`.app` bundles never 404.
 4. **Timer-Free Pure Logic Sandboxes:** When testing client UI modules in Node `vm`, always stub non-essential UI timers (`setTimeout`/`setInterval`) and `document.createElement` so Toast/animation timers never stall the test runner event loop.
+5. **Drain Small Request Bodies Before Early 4xx on Windows:** In Python `BaseHTTPRequestHandler`, drain small (`<=64 KB`) POST/PUT request bodies before sending early `403`/`404` responses so Windows TCP stacks never send a premature `RST` (`WinError 10053`) before the client reads the HTTP error status.
 
 ## Failed / Reverted Experiments
 - *(None yet.)*
@@ -68,22 +69,25 @@ python -m py_compile server.py desktop.py; if ($LASTEXITCODE -ne 0) { exit $LAST
 - **Run 2 — Pass 1 (`ba5eaca`, `ad0c7e5` — KEEP):** Untracked stale `__pycache__/server.cpython-314.pyc` (`chore(cleanup)`). Created single-source `VERSION` (`2.2.0`) wired into `server.py` (`/api/config`, `Server` header, `__APP_VERSION__` injection), `desktop.py` window title, sidebar footer, Settings, Help modal, and all build scripts/CI. Added in-place `ResultsManager.patchCardState()` so single-card keep/hide in `All` view avoids full-grid DOM rebuilds. Verified by `test_version_qc_parity`, `ResultsManager.setKept` test, and `run2_pass1.png`.
 - **Run 2 — Pass 2 (`db1397b` — KEEP — Vertical Leap):** Added persistent **Saved Query Templates ("Custom Presets")** via `GET/PUT /api/presets` (atomic locked writes to gitignored `presets.json`), `PresetsManager`, `+ Save Preset` chip, modal, and 1-click load/Undo-delete chips. Verified by `test_presets_api_crud_and_validation`, `PresetsManager` unit test, and `run2_pass2.png`.
 - **Run 2 — Pass 3 (`5aacf63` — KEEP — Lateral Leap):** Added **1-Click Instant YouTube Playlist Launcher (`Play All on YouTube`)** in Collection Tray & Saved Lists via `buildYoutubePlaylistUrl()` (deduped, 50-video YouTube cap, zero OAuth/API key) and **1-Click Channel Exclude** (`ResultsManager.excludeChannel()` with Undo) on result cards. Stubbed UI timers in `tests/test_app_logic.mjs` (`5.3s` → `1.4s`). Verified by 19/19 tests and `run2_pass3.png`.
+- **Run 3 — Pass 1 (`85f08f2` — KEEP — Vertical Leap):** Bumped single-source `VERSION` to `2.3.0`. Added persistent **Watchlist "New Since Last Run" Diff** (`GET/PUT /api/seen` → atomic gitignored `seen.json`, `SeenTracker`, `★ Unseen` card badge & 1-click filter toggle). Verified by 21/21 tests.
+- **Run 3 — Pass 2 (`9a69b4e` — KEEP — Lateral Leap):** Added **Local AI Collection Digest** via loopback-locked `POST /api/ai/digest` (strict SSRF guard blocking non-loopback hosts, LM Studio `/v1/chat/completions`, configurable `LMSTUDIO_URL` in Settings, `✦ Local AI Digest` modal with Copy/Download `.md`, `MOCK_AI=1` test mode). Verified by 22/22 tests.
+- **Run 3 — Pass 3 (`9e83113` — KEEP — E2E & Resilience):** Added automated headless Edge DOM E2E test (`tests/test_e2e_dom.py`), caught and fixed Windows early-403 TCP RST (`_drain_small_body()` in `server.py`), added `?theme=light|dark` preview param, synced in-app Help modal, and visually verified both Dark (`run3_dark.png`) and Light (`run3_light.png`) themes. Verified by 23/23 tests.
 
-## Final Scorecard (Run 2 — Evidence-Capped)
-| Dimension | Run 1 Final | Run 2 Final | Hard Evidence |
+## Final Scorecard (Run 3 — Evidence-Capped)
+| Dimension | Run 2 Final | Run 3 Final | Hard Evidence |
 | :--- | :---: | :---: | :--- |
-| 1. Core Value | 8 | **9** | Added repeatable Saved Query Templates (`presets.json`), 1-click Instant YouTube Playlists (`watch_videos`), 1-click Channel Exclude with Undo, and single-source `v2.2.0` QC badge across Git/API/UI/EXE. |
-| 2. UX & Flow | 8 | **9** | 1-click preset reuse, 1-click noisy-channel muting (down from 6+ clicks), 1-click Play All from Collection Tray & Saved Lists, zero-flicker in-place keep/hide patching (`run2_pass3.png`). |
-| 3. Visual Craft | 8 | **8** | Crisp `v2.2.0` mono stamp, dashed coral `+ Save Preset` chip, full-width `Play All on YouTube` tray button (`run2_pass3.png`). |
+| 1. Core Value | 9 | **9** | Added Watchlist `★ Unseen` diff (`/api/seen`), Local AI Collection Digest via LM Studio (`/api/ai/digest`), and `v2.3.0` single-source QC parity across Git/API/UI/EXE. |
+| 2. UX & Flow | 9 | **9** | 1-click `★ Unseen` filter isolates new videos on repeat runs; 1-click `✦ Local AI Digest` synthesizes curated collections offline; both Dark (`run3_dark.png`) and Light (`run3_light.png`) themes visually audited. |
+| 3. Visual Craft | 8 | **9** | Both obsidian Dark and editorial paper Light themes verified cleanly at 1440×900 (`run3_dark.png`, `run3_light.png`) with zero clipping or contrast defects. |
 | 4. Sound & Feedback | N/A | N/A | Silent local research studio. |
-| 5. Performance | 8 | **9** | In-place `patchCardState()` skips full-grid DOM rebuilds on keep/hide; 10k-item filter `<13 ms`; JS unit tests `5.3s` → `1.4s` (19/19 tests PASS). |
-| 6. Code & Asset Health | 8 | **9** | 13 → 19 automated tests (`test_server.py` 9/9 + `test_app_logic.mjs` 10/10); untracked stale `__pycache__` bytecode; single-source `VERSION` bundled across Windows/macOS/CI. |
-| 7. Resilience & Data Safety | 8 | **8** | Atomic locked `presets.json` writes matching `lists.json` invariants; non-destructive Undo on preset delete and channel exclude. |
-| 8. Accessibility | 7 | **7** | Full `aria-label`s on preset delete, channel exclude, and Play All controls; visible `v2.2.0` QC stamp. |
-| 9. Identity | 8 | **9** | Screening Room desk now bridges Boolean research → Saved Templates → Curation Tray → Instant Watch Queue. |
-| 10. Signature Wow | 8 | **9** | Going from a saved Boolean template to screening results to clicking `Play All on YouTube` for an instant back-to-back playlist with zero sign-in holds up on the 100th use. |
+| 5. Performance | 9 | **9** | 10k-item filter `8.06 ms`; 11 JS unit tests `105 ms`; 12 Python tests including live headless Edge DOM render in `6.48s`. |
+| 6. Code & Asset Health | 9 | **9** | 19 → 23 automated tests (`test_server.py` 11/11 + `test_e2e_dom.py` 1/1 + `test_app_logic.mjs` 11/11); zero stale files; `VERSION` `2.3.0` bundled across all platforms. |
+| 7. Resilience & Data Safety | 8 | **9** | Loopback-only SSRF guard on `/api/ai/digest` (`test_ai_digest_mock_and_ssrf_guard`), atomic locked `seen.json`, and Windows TCP RST fix (`_drain_small_body()`). |
+| 8. Accessibility | 7 | **8** | Light & Dark theme visual contrast verified (`run3_light.png`, `run3_dark.png`); `aria-pressed` on `★ Unseen` toggle; full keyboard/modal support on AI Digest modal. |
+| 9. Identity | 9 | **9** | Complete local-first Screening Room studio: Boolean Search → Watchlist Diff → Collection Tray → Instant Playlist & Local AI Digest. |
+| 10. Signature Wow | 9 | **9** | Re-running a saved preset, filtering `★ Unseen`, launching `Play All on YouTube`, and generating an offline LM Studio research brief — all 100% local. |
 
 ## Next Run Targets & Bold Bets
-1. **Bold Lateral Bet — Local Transcript / Chapter AI Digest (LM Studio Integration):** Leverage the user's local LM Studio endpoint (`localhost:1234`) to summarize or extract key timestamps from collected videos' captions/metadata 100% locally with zero cloud leakage.
-2. **Bold Vertical Bet — Multi-Query Watchlist & Diff ("New Since Last Run"):** Run saved presets on demand and badge videos that appeared *since the previous run*, turning YT Search Pro into a local YouTube radar.
-3. **Full Headless Browser E2E Suite (Playwright/CDP):** Automate click-through tests for populated mock search results, drag-and-drop into Collection Tray, and Light/Dark theme screenshot diffs.
+1. **Bold Vertical Bet — Multi-Preset Batch Radar ("Check All Presets"):** Run all saved presets sequentially (with polite pacing + progress bar) and surface a unified "New Today Across All Watchlists" digest.
+2. **Bold Lateral Bet — Local yt-dlp Audio/Transcript Sidecar Hook:** Optional local-only integration to pull clean transcripts or chapters for a single previewed video so LM Studio can summarize *spoken content*, not just titles/descriptions.
+3. **Interactive Populated-Grid Headless E2E (CDP):** Drive click-through tests on populated mock search results (keep/hide/exclude-channel/drag-to-tray) via headless Chromium DevTools Protocol.

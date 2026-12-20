@@ -69,8 +69,9 @@ Because YouTube's search engine sometimes ignores strict boolean constraints in 
 
 ### Saved Lists & Collection Tray
 - Create named lists to organize curated YouTube URLs across multiple searches.
-- **Saved Query Presets:** Click **`+ Save Preset`** next to the starter chips to store your current query, boolean rules, and filters in local `presets.json` for 1-click reuse (delete any preset with Undo).
+- **Saved Query Presets & Watchlist Diff (`★ Unseen`):** Click **`+ Save Preset`** next to the starter chips to store your current query, boolean rules, and filters in local `presets.json` for 1-click reuse (delete any preset with Undo). Re-running any query automatically badges newly discovered videos with **`★ Unseen`** and unlocks the **`★ Unseen`** filter toggle (`seen.json`).
 - **Instant YouTube Playlist (`Play All on YouTube`):** Click **Play All on YouTube** in the Collection Tray or any Saved List to launch up to 50 curated videos back-to-back as an anonymous YouTube playlist — no YouTube sign-in or API key required.
+- **Local AI Digest (`✦ Local AI Digest`):** Click **✦ Local AI Digest** in the Collection Tray or any Saved List to synthesize key themes, watch order, and follow-up query ideas using your local **LM Studio** server (configured in Settings, default `http://127.0.0.1:1234`, strictly loopback-only for 100% offline privacy).
 - Use the right-docked **Collection Tray** to drag-and-drop or press `A` to collect videos, click any recent tray item to preview it inline, or click `×` to remove it (with Undo).
 - Copy or download any list as **Plain URLs**, **Markdown**, or **CSV**, or back up/import all lists as JSON.
 - All lists are persisted locally in `lists.json` via `/api/lists` (with browser fallback).
