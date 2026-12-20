@@ -21,6 +21,7 @@ python -m PyInstaller --noconsole --onefile --clean ^
     --add-data "index.html;." ^
     --add-data "style.css;." ^
     --add-data "app.js;." ^
+    --add-data "HELP.md;." ^
     --add-data "fonts;fonts" ^
     desktop.py
 

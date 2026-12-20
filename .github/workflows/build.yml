@@ -16,14 +16,14 @@ jobs:
             artifact_name: YT-Search-Pro-Windows.exe
             build_cmd: |
               pip install -r requirements.txt
-              python -m PyInstaller --noconsole --onefile --clean --exclude-module cryptography --name "YT-Search-Pro" --add-data "index.html;." --add-data "style.css;." --add-data "app.js;." --add-data "fonts;fonts" desktop.py
+              python -m PyInstaller --noconsole --onefile --clean --exclude-module cryptography --name "YT-Search-Pro" --add-data "index.html;." --add-data "style.css;." --add-data "app.js;." --add-data "HELP.md;." --add-data "fonts;fonts" desktop.py
               move dist\YT-Search-Pro.exe dist\YT-Search-Pro-Windows.exe
             asset_path: dist/YT-Search-Pro-Windows.exe
           - os: macos-latest
             artifact_name: YT-Search-Pro-macOS.zip
             build_cmd: |
               pip install -r requirements.txt
-              python3 -m PyInstaller --windowed --clean --exclude-module cryptography --name "YT-Search-Pro" --add-data "index.html:." --add-data "style.css:." --add-data "app.js:." --add-data "fonts:fonts" desktop.py
+              python3 -m PyInstaller --windowed --clean --exclude-module cryptography --name "YT-Search-Pro" --add-data "index.html:." --add-data "style.css:." --add-data "app.js:." --add-data "HELP.md:." --add-data "fonts:fonts" desktop.py
               cd dist && zip -r -q YT-Search-Pro-macOS.zip YT-Search-Pro.app && cd ..
             asset_path: dist/YT-Search-Pro-macOS.zip
 

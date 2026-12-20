@@ -697,11 +697,13 @@ const QueryBuilder = {
   },
 
   filter(results, terms) {
-    const match = (txt, t) => {
+    const compile = list => (list || []).map(t => {
       const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const regex = new RegExp(`(?:^|[^\\p{L}\\p{N}])${esc}(?:[^\\p{L}\\p{N}]|$)`, 'iu');
-      return regex.test(txt);
-    };
+      return new RegExp(`(?:^|[^\\p{L}\\p{N}])${esc}(?:[^\\p{L}\\p{N}]|$)`, 'iu');
+    });
+    const xandRx = compile(terms.xand);
+    const xorRx = compile(terms.xor);
+    const negRx = compile(terms.negative);
 
     const { after, before } = this.getDateBounds();
     const droppedBy = { xand: 0, xor: 0, negative: 0, date: 0 };
@@ -709,18 +711,24 @@ const QueryBuilder = {
 
     const items = results.filter(r => {
       const txt = `${r.title} ${r.channel || ''} ${r.snippet || ''}`;
-      if (terms.xand.length && !terms.xand.every(t => match(txt, t))) {
+      if (xandRx.length && !xandRx.every(rx => rx.test(txt))) {
         droppedBy.xand++;
         return false;
       }
-      if (terms.xor.length) {
-        const hits = terms.xor.filter(t => match(txt, t)).length;
+      if (xorRx.length) {
+        let hits = 0;
+        for (let i = 0; i < xorRx.length; i++) {
+          if (xorRx[i].test(txt)) {
+            hits++;
+            if (hits > 1) break;
+          }
+        }
         if (hits !== 1) {
           droppedBy.xor++;
           return false;
         }
       }
-      if (terms.negative.length && terms.negative.some(t => match(txt, t))) {
+      if (negRx.length && negRx.some(rx => rx.test(txt))) {
         droppedBy.negative++;
         return false;
       }
@@ -1543,7 +1551,22 @@ const ResultsManager = {
       else App.state.selected.add(id);
     }
     App.state.lastClickedIdx = idx;
-    this.render();
+    this.patchSelectionUI();
+  },
+
+  patchSelectionUI() {
+    $$('#results-grid .result-card').forEach(card => {
+      const isSelected = App.state.selected.has(card.dataset.id);
+      card.classList.toggle('selected', isSelected);
+      const chk = card.querySelector('.card-select-check');
+      if (chk) {
+        chk.setAttribute('aria-checked', String(isSelected));
+        chk.innerHTML = isSelected
+          ? '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>'
+          : '';
+      }
+    });
+    this.updateStats();
   },
 
   buildCard(result, idx, visible) {
@@ -1732,8 +1755,7 @@ const ResultsManager = {
   clearSelection() {
     if (!App.state.selected.size) return;
     App.state.selected.clear();
-    this.render();
-    this.updateStats();
+    this.patchSelectionUI();
   },
 
   getActionItems() {
@@ -2886,11 +2908,32 @@ const CollectionTray = {
       : '<div class="tray-mosaic-empty">Add videos to preview mosaic</div>';
 
     const latest = latestAll.slice(0, 5);
-    recent.innerHTML = latest.map(item => `
-      <div class="tray-item${this._justAddedUrls.has(item.url) ? ' just-added' : ''}">
-        <img src="${escapeHtml(item.thumbnail || thumbFromUrl(item.url) || '')}" alt="" loading="lazy">
-        <span class="tray-item-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title || item.url)}</span>
-      </div>`).join('');
+    recent.innerHTML = '';
+    latest.forEach(item => {
+      const row = document.createElement('div');
+      row.className = `tray-item${this._justAddedUrls.has(item.url) ? ' just-added' : ''}`;
+      row.innerHTML = `
+        <button type="button" class="tray-item-open" title="Preview ${escapeHtml(item.title || item.url)}">
+          <img src="${escapeHtml(item.thumbnail || thumbFromUrl(item.url) || '')}" alt="" loading="lazy">
+          <span class="tray-item-title">${escapeHtml(item.title || item.url)}</span>
+        </button>
+        <button type="button" class="tray-item-remove" title="Remove from ${escapeHtml(active)}" aria-label="Remove ${escapeHtml(item.title || item.url)} from ${escapeHtml(active)}">×</button>`;
+      row.querySelector('.tray-item-open').addEventListener('click', () => {
+        VideoPreview.open({
+          id: extractVideoId(item.url),
+          title: item.title,
+          url: item.url,
+          channel: item.channel || '',
+          views: item.views || '',
+          publishedDate: item.publishedDate || ''
+        });
+      });
+      row.querySelector('.tray-item-remove').addEventListener('click', e => {
+        e.stopPropagation();
+        if (active) ListsManager.deleteItem(active, item.url);
+      });
+      recent.appendChild(row);
+    });
   }
 };
 
@@ -2958,7 +3001,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const visible = ResultsManager.getVisibleResults();
     if (e.target.checked) visible.forEach(r => App.state.selected.add(r.id));
     else visible.forEach(r => App.state.selected.delete(r.id));
-    ResultsManager.render();
+    ResultsManager.patchSelectionUI();
   });
   $('sel-add-btn')?.addEventListener('click', () => {
     const items = ResultsManager.getActionItems();

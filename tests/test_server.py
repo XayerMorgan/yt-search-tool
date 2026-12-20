@@ -187,6 +187,15 @@ class ServerTestCase(unittest.TestCase):
         self.assertEqual(st_bad, 500)
         self.assertIn('error', json.loads(bad_data))
 
+    def test_desktop_wait_for_server_fast_ready(self):
+        import time
+        import desktop
+        t0 = time.perf_counter()
+        ready = desktop.wait_for_server('127.0.0.1', self.port, timeout=1.0)
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        self.assertTrue(ready)
+        self.assertLess(elapsed_ms, 200.0)
+
 
 if __name__ == '__main__':
     unittest.main()
