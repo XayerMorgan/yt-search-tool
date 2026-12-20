@@ -26,11 +26,12 @@ A privacy-focused, locally hosted YouTube search studio that pairs native YouTub
 ## Features
 
 - **Advanced Boolean Query Builder**: Combine native YouTube operators (`OR`, `AND`, `NOT`) with strict local post-filters (`XAND`, `XOR`) and inspect the live `Effective Query` string before searching.
-- **One-Click Starter Presets & Recent History**: Test complex queries immediately with built-in examples or reload recent searches.
+- **One-Click Starter Presets, Custom Saved Templates & Recent History**: Test complex queries immediately with built-in examples, save your own reusable Boolean templates to `presets.json` (`/api/presets`), or reload recent searches.
 - **Dual Engine Support**: Search via [SerpAPI](https://serpapi.com/) or [Apify](https://apify.com/) (`streamers/youtube-scraper`).
 - **Privacy-First & Local Proxy**: Runs on `http://127.0.0.1:8042` with a token-protected Python server (`server.py`), `.env`-only API key storage (`/api/config`), and atomic `lists.json` persistence (`/api/lists`).
-- **Result Triage, Inline Preview & Collection Tray**: Keep, hide (with Undo), multi-select (`Space` / `Shift+Click`), filter, sort, preview inline, and curate directly in the docked Collection Tray with `/` / `J` / `K` / `Space` / `A` / `X` / `P` / `O` keyboard shortcuts.
-- **Saved Lists & Multi-Format Export**: Organize curated YouTube URLs in `lists.json` and copy or download as Plain URLs, Markdown, or CSV.
+- **Result Triage, Channel Exclude & Collection Tray**: Keep, hide (with Undo), exclude noisy channels in 1 click, multi-select (`Space` / `Shift+Click`), filter, sort, preview inline, and curate directly in the docked Collection Tray with `/` / `J` / `K` / `Space` / `A` / `X` / `P` / `O` keyboard shortcuts.
+- **Saved Lists, Instant YouTube Playlists & Multi-Format Export**: Organize curated YouTube URLs in `lists.json`, launch up to 50 videos back-to-back as an instant YouTube playlist (`Play All on YouTube`), or copy/download as Plain URLs, Markdown, or CSV.
+- **Visible Build Version QC**: Single-source `VERSION` (`v2.2.0`) displayed in the sidebar footer, Settings, Help modal, `/api/config`, and desktop window title so browser and `.exe` builds can be verified at a glance.
 - **Dark & Light Themes + Responsive Layout**: Accessible keyboard navigation, reduced-motion support, and mobile-friendly bottom navigation.
 - **Standalone Desktop App**: Launch natively via `pywebview` (`desktop.py`) or build `.exe` (Windows) and `.app` (macOS) binaries.
 
@@ -93,7 +94,7 @@ Restart `server.py` to load the keys automatically.
 Double-click `build_windows.bat` or run:
 ```cmd
 pip install -r requirements.txt
-python -m PyInstaller --noconsole --onefile --clean --exclude-module cryptography --name "YT-Search-Pro" --add-data "index.html;." --add-data "style.css;." --add-data "app.js;." --add-data "HELP.md;." --add-data "fonts;fonts" desktop.py
+python -m PyInstaller --noconsole --onefile --clean --exclude-module cryptography --name "YT-Search-Pro" --add-data "index.html;." --add-data "style.css;." --add-data "app.js;." --add-data "HELP.md;." --add-data "VERSION;." --add-data "fonts;fonts" desktop.py
 ```
 Output: `dist\YT-Search-Pro.exe`
 
@@ -121,6 +122,7 @@ yt-search-tool/
 ├── fonts/              # Local bundled typography
 ├── tests/              # Automated server + client logic tests and mock fixtures
 ├── HELP.md             # Full user help & reference guide (also served at /HELP.md)
+├── VERSION             # Single-source build version (e.g. 2.2.0) shown in UI, API & EXE title
 ├── docs/screenshots/   # UI screenshots for documentation
 ├── .env.example        # Sample environment configuration
 └── requirements.txt    # Python dependencies (python-dotenv, pywebview, pyinstaller)

@@ -64,11 +64,13 @@ Because YouTube's search engine sometimes ignores strict boolean constraints in 
 - **Status Tabs:** Filter results by `All`, `Kept`, `Pending`, or `Dismissed`.
 - **View Modes:** Toggle between **List view** and **Grid view**.
 - **Search & Sort:** Filter current results in real time or sort by relevance, views, date, or duration.
-- **Bulk Actions:** `Keep All`, `Dismiss All`, `Export Kept`, or `Save to List`.
+- **Bulk Actions & Channel Exclude:** `Keep All`, `Hide All`, `Export Kept`, `Save to List`, or click the **Exclude Channel** (`⊘`) icon on any card to add that channel to `NOT` and hide all its videos (with Undo).
 - **Inline Preview:** Preview videos directly inside the app or open them on YouTube.
 
 ### Saved Lists & Collection Tray
 - Create named lists to organize curated YouTube URLs across multiple searches.
+- **Saved Query Presets:** Click **`+ Save Preset`** next to the starter chips to store your current query, boolean rules, and filters in local `presets.json` for 1-click reuse (delete any preset with Undo).
+- **Instant YouTube Playlist (`Play All on YouTube`):** Click **Play All on YouTube** in the Collection Tray or any Saved List to launch up to 50 curated videos back-to-back as an anonymous YouTube playlist — no YouTube sign-in or API key required.
 - Use the right-docked **Collection Tray** to drag-and-drop or press `A` to collect videos, click any recent tray item to preview it inline, or click `×` to remove it (with Undo).
 - Copy or download any list as **Plain URLs**, **Markdown**, or **CSV**, or back up/import all lists as JSON.
 - All lists are persisted locally in `lists.json` via `/api/lists` (with browser fallback).
