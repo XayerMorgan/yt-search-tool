@@ -184,8 +184,11 @@ const ThemeManager = {
   STORAGE_KEY: 'yt_theme',
 
   init() {
+    const paramTheme = new URLSearchParams(window.location.search).get('theme');
     const saved = localStorage.getItem(this.STORAGE_KEY);
-    const theme = saved === 'light' || saved === 'dark' ? saved : 'dark';
+    const theme = (paramTheme === 'light' || paramTheme === 'dark')
+      ? paramTheme
+      : (saved === 'light' || saved === 'dark' ? saved : 'dark');
     this.apply(theme, false);
 
     $('theme-toggle-btn')?.addEventListener('click', () => {

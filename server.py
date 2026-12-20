@@ -707,17 +707,28 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
 
         self.send_error(404, 'Not Found')
 
+    def _drain_small_body(self):
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if 0 < length <= 65536:
+                self.rfile.read(length)
+        except Exception:
+            pass
+
     def do_POST(self):
         if not self._check_host() or not self._check_origin():
+            self._drain_small_body()
             self.send_error(403, 'Forbidden')
             return
 
         path = urllib.parse.urlparse(self.path).path
         if not path.startswith('/api/'):
+            self._drain_small_body()
             self.send_error(404, 'Not Found')
             return
 
         if not self._check_app_token():
+            self._drain_small_body()
             self._send_api_error(403, 'auth', 'Missing or invalid X-App-Token.')
             return
 
@@ -759,15 +770,18 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
 
     def do_PUT(self):
         if not self._check_host() or not self._check_origin():
+            self._drain_small_body()
             self.send_error(403, 'Forbidden')
             return
 
         path = urllib.parse.urlparse(self.path).path
         if not path.startswith('/api/'):
+            self._drain_small_body()
             self.send_error(404, 'Not Found')
             return
 
         if not self._check_app_token():
+            self._drain_small_body()
             self._send_api_error(403, 'auth', 'Missing or invalid X-App-Token.')
             return
 
