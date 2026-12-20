@@ -15,6 +15,7 @@ import threading
 
 _ENV_LOCK = threading.Lock()
 _LISTS_LOCK = threading.Lock()
+_PRESETS_LOCK = threading.Lock()
 MAX_BODY_BYTES = 10 * 1024 * 1024  # 10 MB cap for JSON request bodies
 
 # Load environment variables from .env if present
@@ -74,6 +75,10 @@ def get_env_path():
 
 def get_lists_path():
     return os.path.join(get_data_dir(), 'lists.json')
+
+
+def get_presets_path():
+    return os.path.join(get_data_dir(), 'presets.json')
 
 
 def _sanitize_env_value(val):
@@ -558,6 +563,19 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._send_api_error(500, 'upstream', f'Failed to read lists.json: {e}')
             return
 
+        if path == '/api/presets':
+            presets_path = get_presets_path()
+            if not os.path.exists(presets_path):
+                self._send_json(200, [])
+                return
+            try:
+                with open(presets_path, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                self._send_json(200, data if isinstance(data, list) else [])
+            except Exception as e:
+                self._send_api_error(500, 'upstream', f'Failed to read presets.json: {e}')
+            return
+
         if path in STATIC_EXACT_ALLOWLIST:
             rel = STATIC_EXACT_ALLOWLIST[path]
             self._serve_static_file(rel, inject_token=(rel == 'index.html'))
@@ -654,6 +672,34 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._send_api_error(400, 'upstream', 'Invalid JSON body.')
             except Exception as e:
                 self._send_api_error(500, 'upstream', f'Failed to save lists: {e}')
+            return
+
+        if path == '/api/presets':
+            try:
+                data = self._read_json_body()
+                if not isinstance(data, list):
+                    self._send_api_error(400, 'upstream', 'Expected a JSON array of presets.')
+                    return
+                with _PRESETS_LOCK:
+                    presets_path = get_presets_path()
+                    data_dir = os.path.dirname(presets_path) or '.'
+                    os.makedirs(data_dir, exist_ok=True)
+                    fd, tmp_path = tempfile.mkstemp(prefix='.presets_', suffix='.tmp', dir=data_dir)
+                    try:
+                        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                            json.dump(data, f, indent=2)
+                        os.replace(tmp_path, presets_path)
+                    except Exception:
+                        if os.path.exists(tmp_path):
+                            os.unlink(tmp_path)
+                        raise
+                self._send_json(200, {'ok': True, 'count': len(data)})
+            except OverflowError:
+                self._send_api_error(413, 'upstream', 'Request body too large.')
+            except (ValueError, json.JSONDecodeError):
+                self._send_api_error(400, 'upstream', 'Invalid JSON body.')
+            except Exception as e:
+                self._send_api_error(500, 'upstream', f'Failed to save presets: {e}')
             return
 
         self.send_error(404, 'Not Found')

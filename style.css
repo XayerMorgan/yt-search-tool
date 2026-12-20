@@ -828,6 +828,43 @@ kbd, .btn-kbd {
   transition: background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
 }
 .quick-chip:hover { background: var(--surface-3); border-color: var(--line-strong); color: var(--text); }
+.quick-chip-accent {
+  border-style: dashed;
+  border-color: color-mix(in oklch, var(--accent-400) 55%, var(--line));
+  color: var(--accent-300);
+}
+.quick-chip-accent:hover {
+  border-style: solid;
+  border-color: var(--accent-400);
+  background: var(--accent-wash);
+  color: var(--text);
+}
+.saved-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.saved-preset-chip .quick-chip {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding-right: 6px;
+}
+.saved-preset-delete {
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 8px 0 4px;
+  height: 100%;
+  cursor: pointer;
+  transition: color var(--dur-2) var(--ease-out);
+}
+.saved-preset-delete:hover { color: var(--danger); }
 
 /* ── Non-blocking Loading Strip & Skeleton Grid ── */
 .loading-strip {

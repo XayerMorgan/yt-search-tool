@@ -2,6 +2,7 @@
 .env
 .env.local
 lists.json
+presets.json
 *.key
 *.pem
 

@@ -210,6 +210,24 @@ class ServerTestCase(unittest.TestCase):
         self.assertIn(f'v{expected}'.encode('utf-8'), idx_raw)
         self.assertNotIn(b'__APP_VERSION__', idx_raw)
 
+    def test_presets_api_crud_and_validation(self):
+        hdr = {'X-App-Token': server.APP_TOKEN}
+        st, _, raw = self._req('GET', '/api/presets')
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw), [])
+
+        st_bad, _, _ = self._req('PUT', '/api/presets', body={'bad': True}, headers=hdr)
+        self.assertEqual(st_bad, 400)
+
+        presets = [{'name': 'Weekly AI', 'baseQuery': 'local llm', 'terms': {'and': ['coding']}}]
+        st_put, _, put_raw = self._req('PUT', '/api/presets', body=presets, headers=hdr)
+        self.assertEqual(st_put, 200)
+        self.assertEqual(json.loads(put_raw)['count'], 1)
+
+        st_get, _, get_raw = self._req('GET', '/api/presets')
+        self.assertEqual(st_get, 200)
+        self.assertEqual(json.loads(get_raw)[0]['name'], 'Weekly AI')
+
 
 if __name__ == '__main__':
     unittest.main()

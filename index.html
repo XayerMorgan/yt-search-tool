@@ -328,12 +328,17 @@
             <p class="form-error" id="date-range-error" role="alert" hidden></p>
           </div>
 
-          <!-- Starter Examples & Recent Searches -->
+          <!-- Starter Examples, Saved Presets & Recent Searches -->
           <div class="quick-bar" id="starter-examples-bar">
             <span class="quick-bar-label">Try:</span>
             <button type="button" class="quick-chip" data-preset="ai-tools">AI coding tools</button>
             <button type="button" class="quick-chip" data-preset="tutorials">Python frameworks (XOR)</button>
             <button type="button" class="quick-chip" data-preset="reviews">Camera reviews (no sponsored)</button>
+            <button type="button" class="quick-chip quick-chip-accent" id="save-preset-btn" title="Save current query &amp; rules as a reusable preset">+ Save Preset</button>
+          </div>
+          <div class="quick-bar" id="saved-presets-bar" hidden>
+            <span class="quick-bar-label">Saved:</span>
+            <div class="recent-chips-list" id="saved-presets-list"></div>
           </div>
           <div class="quick-bar" id="recent-searches-bar" hidden>
             <span class="quick-bar-label">Recent:</span>
@@ -801,6 +806,29 @@
     <div class="modal-footer">
       <button type="button" class="btn btn-ghost" data-close-modal="modal-create-list">Cancel</button>
       <button type="button" class="btn btn-primary" id="create-list-confirm-btn">Create List</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- ── Modal: Save Query Preset ── -->
+<div id="modal-save-preset" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-save-preset-title" aria-hidden="true">
+  <div class="modal-box modal-box-sm">
+    <div class="modal-header">
+      <h2 class="modal-title" id="modal-save-preset-title">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        Save Query Preset
+      </h2>
+      <button type="button" class="modal-close" data-close-modal="modal-save-preset" aria-label="Close save preset modal">✕</button>
+    </div>
+    <p class="modal-lead">Save your current query, boolean rules, and filters for 1-click reuse.</p>
+    <div class="form-group">
+      <label class="form-label" for="preset-name-input">Preset name</label>
+      <input type="text" class="form-input" id="preset-name-input" placeholder="e.g. Weekly Local AI Releases" autocomplete="off">
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" data-close-modal="modal-save-preset">Cancel</button>
+      <button type="button" class="btn btn-primary" id="save-preset-confirm-btn">Save Preset</button>
     </div>
   </div>
 </div>

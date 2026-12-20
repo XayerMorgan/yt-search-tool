@@ -41,6 +41,7 @@ const App = {
     listsFilter: '',
     lastSavedList: '',
     history: [],
+    savedPresets: [],
     settings: {
       serpConfigured: false,
       apifyConfigured: false,
@@ -952,6 +953,185 @@ const QueryBuilder = {
         Toast.show('Restored query from history.', 'info', 2000);
       });
       list.appendChild(btn);
+    });
+  }
+};
+
+// ── Saved Query Presets Manager (Vertical Leap) ────────
+const PresetsManager = {
+  STORAGE_KEY: 'yt_saved_presets',
+  _saveInFlight: false,
+  _saveQueued: false,
+
+  init() {
+    $('save-preset-btn')?.addEventListener('click', () => {
+      TagInputs.commitAllPending();
+      const rawQuery = QueryBuilder.build(App.state.terms);
+      const hasLocalOnly = App.state.terms.xand.length > 0 || App.state.terms.xor.length > 0 || App.state.dateRange !== 'any';
+      if (!rawQuery && !hasLocalOnly) {
+        Toast.show('Build a query or add rules before saving a preset.', 'warn');
+        $('base-query-input')?.focus();
+        return;
+      }
+      const inp = $('preset-name-input');
+      if (inp) inp.value = App.state.baseQuery.trim() || rawQuery.slice(0, 42);
+      ModalManager.open('modal-save-preset', inp);
+      inp?.select();
+    });
+
+    const submitPreset = () => {
+      const inp = $('preset-name-input');
+      const name = inp?.value.trim() || '';
+      if (!name) {
+        Toast.show('Enter a name for this preset.', 'warn');
+        inp?.focus();
+        return;
+      }
+      this.saveCurrent(name);
+      ModalManager.close('modal-save-preset');
+      Toast.show(`Saved preset "${name}".`, 'success');
+    };
+
+    $('save-preset-confirm-btn')?.addEventListener('click', submitPreset);
+    $('preset-name-input')?.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); submitPreset(); }
+    });
+  },
+
+  buildCurrentSnapshot(name) {
+    return {
+      name: String(name || '').trim(),
+      baseQuery: App.state.baseQuery,
+      terms: JSON.parse(JSON.stringify(App.state.terms)),
+      dateRange: App.state.dateRange,
+      dateAfter: App.state.dateAfter,
+      dateBefore: App.state.dateBefore,
+      country: App.state.country,
+      language: App.state.language,
+      maxResults: App.state.maxResults,
+      engine: App.state.apiEngine,
+      updatedAt: Date.now()
+    };
+  },
+
+  saveCurrent(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return false;
+    const snap = this.buildCurrentSnapshot(clean);
+    const idx = App.state.savedPresets.findIndex(p => p.name.toLowerCase() === clean.toLowerCase());
+    if (idx >= 0) App.state.savedPresets[idx] = snap;
+    else App.state.savedPresets.unshift(snap);
+    this.persist();
+    this.render();
+    return true;
+  },
+
+  deletePreset(name) {
+    const idx = App.state.savedPresets.findIndex(p => p.name === name);
+    if (idx === -1) return;
+    const [removed] = App.state.savedPresets.splice(idx, 1);
+    this.persist();
+    this.render();
+    Toast.show(`Deleted preset "${name}".`, 'info', 4800, {
+      label: 'Undo',
+      onClick: () => {
+        App.state.savedPresets.splice(idx, 0, removed);
+        this.persist();
+        this.render();
+      }
+    });
+  },
+
+  async load() {
+    let localArr = [];
+    try {
+      const raw = localStorage.getItem(this.STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) localArr = parsed;
+    } catch {}
+
+    try {
+      const res = await apiFetch('/api/presets');
+      if (res.ok) {
+        const serverArr = await res.json();
+        if (Array.isArray(serverArr) && serverArr.length > 0) {
+          App.state.savedPresets = serverArr;
+          localStorage.setItem(this.STORAGE_KEY, JSON.stringify(serverArr));
+        } else if (localArr.length > 0) {
+          App.state.savedPresets = localArr;
+          this._flushToServer();
+        } else {
+          App.state.savedPresets = [];
+        }
+      } else {
+        App.state.savedPresets = localArr;
+      }
+    } catch {
+      App.state.savedPresets = localArr;
+    }
+    this.render();
+  },
+
+  persist() {
+    localStorage.setItem(this.STORAGE_KEY, JSON.stringify(App.state.savedPresets));
+    this._flushToServer();
+  },
+
+  async _flushToServer() {
+    if (this._saveInFlight) {
+      this._saveQueued = true;
+      return;
+    }
+    this._saveInFlight = true;
+    try {
+      do {
+        this._saveQueued = false;
+        await apiFetch('/api/presets', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(App.state.savedPresets)
+        });
+      } while (this._saveQueued);
+    } catch {
+      // localStorage already holds latest state
+    } finally {
+      this._saveInFlight = false;
+    }
+  },
+
+  render() {
+    const bar = $('saved-presets-bar');
+    const list = $('saved-presets-list');
+    if (!bar || !list) return;
+    if (!App.state.savedPresets.length) {
+      bar.hidden = true;
+      list.innerHTML = '';
+      return;
+    }
+    bar.hidden = false;
+    list.innerHTML = '';
+    App.state.savedPresets.forEach(preset => {
+      const wrap = document.createElement('span');
+      wrap.className = 'saved-preset-chip';
+      const loadBtn = document.createElement('button');
+      loadBtn.type = 'button';
+      loadBtn.className = 'quick-chip';
+      loadBtn.textContent = preset.name;
+      loadBtn.title = `Load saved preset: ${preset.name}`;
+      loadBtn.addEventListener('click', () => {
+        QueryBuilder.loadSnapshot(preset);
+        Toast.show(`Loaded preset "${preset.name}".`, 'info', 2200);
+      });
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'saved-preset-delete';
+      delBtn.textContent = '×';
+      delBtn.title = `Delete preset "${preset.name}"`;
+      delBtn.setAttribute('aria-label', `Delete preset ${preset.name}`);
+      delBtn.addEventListener('click', () => this.deletePreset(preset.name));
+      wrap.appendChild(loadBtn);
+      wrap.appendChild(delBtn);
+      list.appendChild(wrap);
     });
   }
 };
@@ -2992,6 +3172,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   VideoPreview.init();
   ResultsManager.init();
   ListsManager.init();
+  PresetsManager.init();
   CollectionTray.init();
 
   // Concept A: Desk mode default + Composer Popover + Segmented Controls + Selection Bar
@@ -3266,6 +3447,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Load persisted data
   await ListsManager.load();
+  await PresetsManager.load();
   QueryBuilder.loadHistory();
   await SettingsManager.init();
   QueryBuilder.updatePreview();

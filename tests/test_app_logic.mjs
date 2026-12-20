@@ -40,13 +40,22 @@ function loadAppSandbox() {
       getElementById: () => null,
       querySelector: () => null,
       querySelectorAll: () => [],
+      createElement: () => ({
+        className: '',
+        innerHTML: '',
+        textContent: '',
+        classList: { add() {}, remove() {}, toggle() {} },
+        appendChild() {},
+        addEventListener() {},
+        remove() {}
+      }),
       addEventListener: () => {}
     },
     requestAnimationFrame: fn => fn()
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    code + '\n;this.__EXPORTS = { App, QueryBuilder, ExportManager, ResultsManager, parseNumericStat, formatNumber, extractVideoId, escapeHtml, highlightText };',
+    code + '\n;this.__EXPORTS = { App, QueryBuilder, ExportManager, ResultsManager, PresetsManager, parseNumericStat, formatNumber, extractVideoId, escapeHtml, highlightText };',
     sandbox
   );
   return sandbox.__EXPORTS;
@@ -171,4 +180,25 @@ test('ResultsManager.setKept patches in-place in all-filter view without full re
   assert.equal(App.state.results[0].kept, true);
   assert.equal(patchCalls, 1);
   assert.equal(renderCalls, 0);
+});
+
+test('PresetsManager saves, updates, and deletes query templates', () => {
+  const { App, PresetsManager } = loadAppSandbox();
+  PresetsManager._flushToServer = async () => {};
+  App.state.baseQuery = 'local llm';
+  App.state.terms.and = ['workflow'];
+  App.state.dateRange = '1w';
+
+  assert.equal(PresetsManager.saveCurrent('Weekly AI'), true);
+  assert.equal(App.state.savedPresets.length, 1);
+  assert.equal(App.state.savedPresets[0].dateRange, '1w');
+
+  // Case-insensitive overwrite keeps count at 1
+  App.state.dateRange = '1m';
+  assert.equal(PresetsManager.saveCurrent('weekly ai'), true);
+  assert.equal(App.state.savedPresets.length, 1);
+  assert.equal(App.state.savedPresets[0].dateRange, '1m');
+
+  PresetsManager.deletePreset('weekly ai');
+  assert.equal(App.state.savedPresets.length, 0);
 });
