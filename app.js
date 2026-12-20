@@ -514,6 +514,7 @@ const TagInputs = {
     App.state.language = 'any';
 
     if ($('date-range-select')) $('date-range-select').value = 'any';
+    QueryBuilder.syncDateChips();
     if ($('custom-date-range')) $('custom-date-range').hidden = true;
     if ($('date-after')) $('date-after').value = '';
     if ($('date-before')) $('date-before').value = '';
@@ -553,6 +554,15 @@ const QueryBuilder = {
   },
 
   _readsTimer: null,
+
+  syncDateChips() {
+    const val = App.state.dateRange || 'any';
+    $$('[data-date-btn]').forEach(b => {
+      const active = b.dataset.dateBtn === val;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', String(active));
+    });
+  },
 
   getDateBounds() {
     const dateRange = App.state.dateRange;
@@ -816,6 +826,7 @@ const QueryBuilder = {
     if (snap.dateRange) {
       App.state.dateRange = snap.dateRange;
       if ($('date-range-select')) $('date-range-select').value = snap.dateRange;
+      this.syncDateChips();
       if ($('custom-date-range')) $('custom-date-range').hidden = snap.dateRange !== 'custom';
     }
     if (typeof snap.dateAfter === 'string') {
@@ -979,6 +990,8 @@ const LoadingOverlay = {
 
 // ── API Manager ────────────────────────────────────────
 const APIManager = {
+  _searchSeq: 0,
+
   mapError(errPayload, status, engineLabel) {
     const kind = errPayload?.kind || (status === 401 || status === 403 ? 'auth' : status === 402 ? 'quota' : status === 429 ? 'rate' : status >= 500 ? 'upstream' : 'network');
     let title = `${engineLabel} request failed`;
@@ -1025,6 +1038,12 @@ const APIManager = {
     App.state.lastError = null;
     App.state.lastRuleBreakdown = null;
 
+    // Abort any prior in-flight search to prevent out-of-order response races
+    if (App.state.activeAbortController) {
+      App.state.activeAbortController.abort();
+      App.state.activeAbortController = null;
+    }
+    const seq = ++this._searchSeq;
     const controller = new AbortController();
     App.state.activeAbortController = controller;
     LoadingOverlay.show(`Searching YouTube via ${engineLabel}…`);
@@ -1043,7 +1062,9 @@ const APIManager = {
         signal: controller.signal
       });
 
+      if (seq !== this._searchSeq) return;
       const data = await res.json().catch(() => ({}));
+      if (seq !== this._searchSeq) return;
       if (!res.ok || data.error) {
         const mapped = this.mapError(data.error, res.status, engineLabel);
         if (mapped.kind === 'auth') {
@@ -1112,6 +1133,7 @@ const APIManager = {
         Toast.show(`Found ${finalResults.length} video${finalResults.length !== 1 ? 's' : ''} via ${engineLabel}.`, 'success');
       }
     } catch (err) {
+      if (seq !== this._searchSeq) return;
       LoadingOverlay.hide();
       App.state.activeAbortController = null;
 
@@ -1447,6 +1469,8 @@ const ResultsManager = {
             if (op === 'date') {
               App.state.dateRange = 'any';
               if ($('date-range-select')) $('date-range-select').value = 'any';
+              QueryBuilder.syncDateChips();
+              if ($('custom-date-range')) $('custom-date-range').hidden = true;
             } else {
               App.state.terms[op] = [];
               TagInputs.renderTags(op);
@@ -1731,6 +1755,36 @@ const ResultsManager = {
     return App.state.results.filter(r => r.kept === true);
   },
 
+  getItemsToSave() {
+    if (App.state.selected.size > 0) {
+      return {
+        items: App.state.results.filter(r => App.state.selected.has(r.id)),
+        source: 'selected'
+      };
+    }
+    return {
+      items: this.getKeptResults(),
+      source: 'kept'
+    };
+  },
+
+  hideItemsWithUndo(items) {
+    if (!items.length) return;
+    const prevStates = items.map(r => [r, r.kept]);
+    items.forEach(item => { item.kept = false; });
+    App.state.selected.clear();
+    this.render();
+    this.updateBadge();
+    Toast.show(`Hidden ${items.length} video${items.length !== 1 ? 's' : ''}.`, 'info', 4800, {
+      label: 'Undo',
+      onClick: () => {
+        prevStates.forEach(([r, st]) => { r.kept = st; });
+        this.render();
+        this.updateBadge();
+      }
+    });
+  },
+
   handleKeyboard(key) {
     const visible = this.getVisibleResults();
     if (!visible.length) return;
@@ -1749,12 +1803,7 @@ const ResultsManager = {
       if (items.length) CollectionTray.addItemsToActive(items);
     } else if (key === 'x' || key === 'd') {
       const items = this.getActionItems();
-      items.forEach(item => { item.kept = false; });
-      if (items.length) {
-        App.state.selected.clear();
-        this.render();
-        this.updateBadge();
-      }
+      this.hideItemsWithUndo(items);
     } else if (App.state.focusedResultIdx >= 0 && App.state.focusedResultIdx < visible.length) {
       const target = visible[App.state.focusedResultIdx];
       if (key === 'p') VideoPreview.open(target);
@@ -1844,12 +1893,18 @@ const ListsManager = {
         }
         if (!this.createList(listName)) return;
       }
-      const kept = ResultsManager.getKeptResults();
-      const added = this.addItems(listName, kept);
+      const { items: toSave, source } = ResultsManager.getItemsToSave();
+      const added = this.addItems(listName, toSave);
+      if (source === 'selected') {
+        toSave.forEach(i => { i.kept = true; });
+        App.state.selected.clear();
+        ResultsManager.render();
+        ResultsManager.updateBadge();
+      }
       App.state.lastSavedList = listName;
       App.state.openLists.add(listName);
       ModalManager.close('modal-save-list');
-      const dupes = kept.length - added;
+      const dupes = toSave.length - added;
       Toast.show(
         `Saved ${added} new video${added !== 1 ? 's' : ''} to "${listName}"${dupes > 0 ? ` (${dupes} already in list)` : ''}.`,
         'success'
@@ -1920,15 +1975,37 @@ const ListsManager = {
     this.render();
   },
 
+  _saveInFlight: false,
+  _saveQueued: false,
+
   save() {
     localStorage.setItem(this.STORAGE_KEY, JSON.stringify(App.state.lists));
     this.updateBadge();
     if (typeof CollectionTray !== 'undefined') CollectionTray.render();
-    apiFetch('/api/lists', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(this._toServerArray(App.state.lists))
-    }).catch(() => {});
+    this._flushToServer();
+  },
+
+  async _flushToServer() {
+    if (this._saveInFlight) {
+      this._saveQueued = true;
+      return;
+    }
+    this._saveInFlight = true;
+    try {
+      do {
+        this._saveQueued = false;
+        const payload = JSON.stringify(this._toServerArray(App.state.lists));
+        await apiFetch('/api/lists', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload
+        });
+      } while (this._saveQueued);
+    } catch {
+      // localStorage already holds latest state
+    } finally {
+      this._saveInFlight = false;
+    }
   },
 
   exportAllLists() {
@@ -2234,9 +2311,9 @@ const ListsManager = {
   },
 
   openSaveModal() {
-    const kept = ResultsManager.getKeptResults();
-    if (!kept.length) {
-      Toast.show('No kept results to save. Mark some videos as Kept first.', 'warn');
+    const { items: toSave, source } = ResultsManager.getItemsToSave();
+    if (!toSave.length) {
+      Toast.show('No kept or selected results to save. Select or keep videos first.', 'warn');
       return;
     }
     const sel = $('save-list-select');
@@ -2256,7 +2333,8 @@ const ListsManager = {
     const creatingNew = sel.value === '';
     $('new-list-name-row').style.display = creatingNew ? 'flex' : 'none';
     $('new-list-name-input').value = '';
-    $('save-items-count').textContent = `${kept.length} kept result${kept.length !== 1 ? 's' : ''}`;
+    const kindLabel = source === 'selected' ? 'selected video' : 'kept result';
+    $('save-items-count').textContent = `${toSave.length} ${kindLabel}${toSave.length !== 1 ? 's' : ''}`;
     ModalManager.open('modal-save-list', creatingNew ? $('new-list-name-input') : sel);
   }
 };
@@ -2837,7 +2915,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const val = btn.dataset.dateBtn;
       App.state.dateRange = val;
       if ($('date-range-select')) $('date-range-select').value = val;
-      $$('[data-date-btn]').forEach(b => b.classList.toggle('active', b === btn));
+      QueryBuilder.syncDateChips();
       if ($('custom-date-range')) $('custom-date-range').hidden = val !== 'custom';
       QueryBuilder.updatePreview();
     });
@@ -2860,10 +2938,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     ResultsManager.updateBadge();
   });
   $('sel-hide-btn')?.addEventListener('click', () => {
-    ResultsManager.getActionItems().forEach(i => { i.kept = false; });
-    App.state.selected.clear();
-    ResultsManager.render();
-    ResultsManager.updateBadge();
+    ResultsManager.hideItemsWithUndo(ResultsManager.getActionItems());
   });
   $('sel-copy-btn')?.addEventListener('click', () => {
     const urls = ResultsManager.getActionItems().map(i => i.url).join('\n');
@@ -2913,6 +2988,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const cdr = $('custom-date-range');
   drs?.addEventListener('change', () => {
     App.state.dateRange = drs.value;
+    QueryBuilder.syncDateChips();
     if (cdr) cdr.hidden = drs.value !== 'custom';
     QueryBuilder.updatePreview();
   });

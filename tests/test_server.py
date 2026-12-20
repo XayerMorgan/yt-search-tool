@@ -1,0 +1,192 @@
+import http.client
+import json
+import os
+import tempfile
+import threading
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+
+import server
+
+
+class ServerTestCase(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self._orig_get_data_dir = server.get_data_dir
+        server.get_data_dir = lambda: self.tmpdir.name
+
+        self._saved_env = {
+            k: os.environ.get(k)
+            for k in ('MOCK_SEARCH', 'SERPAPI_API_KEY', 'APIFY_API_TOKEN', 'APIFY_ACTOR_ID')
+        }
+        os.environ['MOCK_SEARCH'] = '1'
+        os.environ.pop('SERPAPI_API_KEY', None)
+        os.environ.pop('APIFY_API_TOKEN', None)
+        os.environ['APIFY_ACTOR_ID'] = 'streamers/youtube-scraper'
+
+        self.httpd = server.ThreadingHTTPServer(('127.0.0.1', 0), server.AppHTTPRequestHandler)
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        server.get_data_dir = self._orig_get_data_dir
+        for k, v in self._saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        self.tmpdir.cleanup()
+
+    def _req(self, method, path, body=None, headers=None, raw_body=None):
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
+        hdrs = {'Host': f'127.0.0.1:{self.port}'}
+        if headers:
+            hdrs.update(headers)
+        if raw_body is not None:
+            payload = raw_body
+        elif body is not None:
+            payload = json.dumps(body).encode('utf-8')
+            hdrs.setdefault('Content-Type', 'application/json')
+        else:
+            payload = None
+        conn.request(method, path, body=payload, headers=hdrs)
+        resp = conn.getresponse()
+        data = resp.read()
+        conn.close()
+        return resp.status, dict(resp.getheaders()), data
+
+    def test_static_routes_and_help_md(self):
+        status, _, body = self._req('GET', '/')
+        self.assertEqual(status, 200)
+        self.assertIn(server.APP_TOKEN.encode('utf-8'), body)
+        self.assertNotIn(b'__APP_TOKEN__', body)
+
+        for route in ('/app.js', '/style.css', '/HELP.md'):
+            st, _, b = self._req('GET', route)
+            self.assertEqual(st, 200, f'Expected 200 for {route}')
+            self.assertGreater(len(b), 100)
+
+        st_404, _, _ = self._req('GET', '/.env')
+        self.assertEqual(st_404, 404)
+
+    def test_security_host_origin_token_and_traversal(self):
+        st, _, _ = self._req('GET', '/api/config', headers={'Host': 'evil.example.com'})
+        self.assertEqual(st, 403)
+
+        st, _, _ = self._req(
+            'POST', '/api/search',
+            body={'engine': 'serpapi', 'query': 'test'},
+            headers={'X-App-Token': server.APP_TOKEN, 'Origin': 'https://evil.example.com'}
+        )
+        self.assertEqual(st, 403)
+
+        st, _, _ = self._req('POST', '/api/search', body={'engine': 'serpapi', 'query': 'test'})
+        self.assertEqual(st, 403)
+
+        st, _, _ = self._req('GET', '/fonts/../../.env')
+        self.assertEqual(st, 404)
+
+    def test_mock_search_and_error_redaction(self):
+        hdr = {'X-App-Token': server.APP_TOKEN}
+        st, _, data = self._req('POST', '/api/search', body={'engine': 'serpapi', 'query': 'python'}, headers=hdr)
+        self.assertEqual(st, 200)
+        parsed = json.loads(data)
+        self.assertGreater(len(parsed['raw']), 0)
+
+        st, _, data = self._req('POST', '/api/search', body={'engine': 'apify', 'query': 'python'}, headers=hdr)
+        self.assertEqual(st, 200)
+        self.assertGreater(len(json.loads(data)['raw']), 0)
+
+        st, _, data = self._req('POST', '/api/search', body={'engine': 'serpapi', 'query': 'MOCK_401'}, headers=hdr)
+        self.assertEqual(st, 401)
+        self.assertEqual(json.loads(data)['error']['kind'], 'auth')
+
+        st, _, data = self._req('POST', '/api/search', body={'engine': 'serpapi', 'query': 'MOCK_EMPTY'}, headers=hdr)
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(data)['raw'], [])
+
+        # Secret redaction helper check
+        mapped = server._map_upstream_error(
+            401,
+            json.dumps({'error': 'Invalid api_key=SUPER_SECRET_123 and token=TOK_999'}).encode('utf-8'),
+            'SerpAPI'
+        )
+        self.assertNotIn('SUPER_SECRET_123', mapped['details'])
+        self.assertNotIn('TOK_999', mapped['details'])
+        self.assertIn('[REDACTED]', mapped['details'])
+
+    def test_hostile_inputs_malformed_and_oversized(self):
+        hdr = {'X-App-Token': server.APP_TOKEN}
+        st, _, _ = self._req('POST', '/api/search', raw_body=b'{not json', headers={**hdr, 'Content-Type': 'application/json'})
+        self.assertEqual(st, 400)
+
+        st, _, _ = self._req('POST', '/api/search', body={'engine': 'serpapi', 'query': '   '}, headers=hdr)
+        self.assertEqual(st, 400)
+
+        st, _, _ = self._req('PUT', '/api/lists', body={'not': 'a list'}, headers=hdr)
+        self.assertEqual(st, 400)
+
+        # Oversized Content-Length should return 413 without reading gigabytes
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        conn.putrequest('PUT', '/api/lists')
+        conn.putheader('Host', f'127.0.0.1:{self.port}')
+        conn.putheader('X-App-Token', server.APP_TOKEN)
+        conn.putheader('Content-Length', str(server.MAX_BODY_BYTES + 1))
+        conn.endheaders()
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        self.assertEqual(resp.status, 413)
+
+    def test_env_atomic_write_and_newline_sanitization(self):
+        hdr = {'X-App-Token': server.APP_TOKEN}
+        st, _, data = self._req(
+            'POST', '/api/config',
+            body={'serpApiKey': 'abc123\nINJECTED=evil\r', 'apifyActorId': 'custom/actor\nBAD=1'},
+            headers=hdr
+        )
+        self.assertEqual(st, 200)
+        cfg = json.loads(data)
+        self.assertTrue(cfg['serpConfigured'])
+        self.assertEqual(cfg['apifyActorId'], 'custom/actorBAD=1')
+
+        with open(os.path.join(self.tmpdir.name, '.env'), 'r', encoding='utf-8') as f:
+            env_text = f.read()
+        self.assertNotIn('\nINJECTED=', env_text)
+        self.assertNotIn('\nBAD=', env_text)
+
+    def test_lists_10k_items_and_concurrent_writes(self):
+        hdr = {'X-App-Token': server.APP_TOKEN}
+
+        # 20 concurrent PUTs must all succeed cleanly under Windows atomic replace
+        def put_idx(i):
+            payload = [{'name': f'List {i}', 'items': [{'url': f'https://youtu.be/vid{i:08d}', 'title': f'T{i}'}]}]
+            st, _, _ = self._req('PUT', '/api/lists', body=payload, headers=hdr)
+            return st
+
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            statuses = list(ex.map(put_idx, range(20)))
+        self.assertTrue(all(s == 200 for s in statuses), f'Unexpected statuses: {statuses}')
+
+        # 10,000-item payload round-trip
+        big_items = [{'url': f'https://www.youtube.com/watch?v=v{i:010d}', 'title': f'Video {i}'} for i in range(10000)]
+        st, _, data = self._req('PUT', '/api/lists', body=[{'name': 'Huge', 'items': big_items}], headers=hdr)
+        self.assertEqual(st, 200)
+        st_get, _, get_data = self._req('GET', '/api/lists')
+        self.assertEqual(st_get, 200)
+        loaded = json.loads(get_data)
+        self.assertEqual(len(loaded[0]['items']), 10000)
+
+        # Corrupt lists.json returns structured 500 JSON instead of crashing
+        with open(os.path.join(self.tmpdir.name, 'lists.json'), 'w', encoding='utf-8') as f:
+            f.write('{corrupt json')
+        st_bad, _, bad_data = self._req('GET', '/api/lists')
+        self.assertEqual(st_bad, 500)
+        self.assertIn('error', json.loads(bad_data))
+
+
+if __name__ == '__main__':
+    unittest.main()

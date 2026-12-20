@@ -11,6 +11,11 @@ import secrets
 import tempfile
 import mimetypes
 import re
+import threading
+
+_ENV_LOCK = threading.Lock()
+_LISTS_LOCK = threading.Lock()
+MAX_BODY_BYTES = 10 * 1024 * 1024  # 10 MB cap for JSON request bodies
 
 # Load environment variables from .env if present
 try:
@@ -30,6 +35,7 @@ STATIC_EXACT_ALLOWLIST = {
     '/index.html': 'index.html',
     '/app.js': 'app.js',
     '/style.css': 'style.css',
+    '/HELP.md': 'HELP.md',
 }
 
 
@@ -54,47 +60,61 @@ def get_lists_path():
     return os.path.join(get_data_dir(), 'lists.json')
 
 
-def save_env_keys(updates):
-    env_file = get_env_path()
-    lines = []
-    if os.path.exists(env_file):
-        with open(env_file, 'r', encoding='utf-8') as f:
-            lines = f.readlines()
+def _sanitize_env_value(val):
+    return str(val or '').replace('\r', '').replace('\n', '').strip()
 
+
+def save_env_keys(updates):
     keys_map = {}
     if 'serpApiKey' in updates:
-        keys_map['SERPAPI_API_KEY'] = str(updates['serpApiKey'] or '')
+        keys_map['SERPAPI_API_KEY'] = _sanitize_env_value(updates['serpApiKey'])
     if 'apifyToken' in updates:
-        keys_map['APIFY_API_TOKEN'] = str(updates['apifyToken'] or '')
+        keys_map['APIFY_API_TOKEN'] = _sanitize_env_value(updates['apifyToken'])
     if 'apifyActorId' in updates:
-        actor = str(updates['apifyActorId'] or '').strip()
+        actor = _sanitize_env_value(updates['apifyActorId'])
         keys_map['APIFY_ACTOR_ID'] = actor or 'streamers/youtube-scraper'
 
     if not keys_map:
         return
 
-    updated = {k: False for k in keys_map}
-    new_lines = []
-    for line in lines:
-        matched = False
+    with _ENV_LOCK:
+        env_file = get_env_path()
+        lines = []
+        if os.path.exists(env_file):
+            with open(env_file, 'r', encoding='utf-8') as f:
+                lines = f.readlines()
+
+        updated = {k: False for k in keys_map}
+        new_lines = []
+        for line in lines:
+            matched = False
+            for k, v in keys_map.items():
+                if line.startswith(f"{k}="):
+                    new_lines.append(f"{k}={v}\n")
+                    updated[k] = True
+                    matched = True
+                    break
+            if not matched:
+                new_lines.append(line)
+
         for k, v in keys_map.items():
-            if line.startswith(f"{k}="):
+            if not updated[k]:
                 new_lines.append(f"{k}={v}\n")
-                updated[k] = True
-                matched = True
-                break
-        if not matched:
-            new_lines.append(line)
 
-    for k, v in keys_map.items():
-        if not updated[k]:
-            new_lines.append(f"{k}={v}\n")
+        data_dir = os.path.dirname(env_file) or '.'
+        os.makedirs(data_dir, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix='.env_', suffix='.tmp', dir=data_dir)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                f.writelines(new_lines)
+            os.replace(tmp_path, env_file)
+        except Exception:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+            raise
 
-    with open(env_file, 'w', encoding='utf-8') as f:
-        f.writelines(new_lines)
-
-    for k, v in keys_map.items():
-        os.environ[k] = v
+        for k, v in keys_map.items():
+            os.environ[k] = v
 
 
 def _extract_video_id(url):
@@ -238,8 +258,16 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
         self._send_json(status, {'error': err})
 
     def _read_json_body(self):
-        length = int(self.headers.get('Content-Length', 0))
-        if length <= 0:
+        raw_len = self.headers.get('Content-Length', '0')
+        try:
+            length = int(raw_len)
+        except (TypeError, ValueError):
+            raise ValueError('Invalid Content-Length header.')
+        if length < 0:
+            raise ValueError('Invalid Content-Length header.')
+        if length > MAX_BODY_BYTES:
+            raise OverflowError('Request body too large.')
+        if length == 0:
             return {}
         raw = self.rfile.read(length)
         return json.loads(raw.decode('utf-8'))
@@ -267,8 +295,7 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(data)))
-        if inject_token:
-            self.send_header('Cache-Control', 'no-store')
+        self.send_header('Cache-Control', 'no-store')
         self.end_headers()
         self.wfile.write(data)
 
@@ -304,8 +331,14 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
     def _handle_search(self):
         try:
             payload = self._read_json_body()
+        except OverflowError:
+            self._send_api_error(413, 'upstream', 'Request body too large.')
+            return
         except Exception:
             self._send_api_error(400, 'upstream', 'Invalid JSON body.')
+            return
+        if not isinstance(payload, dict):
+            self._send_api_error(400, 'upstream', 'Expected a JSON object.')
             return
 
         engine = (payload.get('engine') or 'serpapi').strip().lower()
@@ -399,8 +432,14 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
     def _handle_test(self):
         try:
             payload = self._read_json_body()
+        except OverflowError:
+            self._send_api_error(413, 'upstream', 'Request body too large.')
+            return
         except Exception:
             self._send_api_error(400, 'upstream', 'Invalid JSON body.')
+            return
+        if not isinstance(payload, dict):
+            self._send_api_error(400, 'upstream', 'Expected a JSON object.')
             return
 
         engine = (payload.get('engine') or 'serpapi').strip().lower()
@@ -433,6 +472,8 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json(e.code, {'error': mapped})
             except urllib.error.URLError as e:
                 self._send_api_error(502, 'network', 'Could not reach SerpAPI.', str(e.reason))
+            except Exception as e:
+                self._send_api_error(500, 'upstream', 'SerpAPI connection test failed.', str(e))
             return
 
         if engine == 'apify':
@@ -461,6 +502,8 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json(e.code, {'error': mapped})
             except urllib.error.URLError as e:
                 self._send_api_error(502, 'network', 'Could not reach Apify.', str(e.reason))
+            except Exception as e:
+                self._send_api_error(500, 'upstream', 'Apify connection test failed.', str(e))
             return
 
         self._send_api_error(400, 'upstream', f'Unknown engine: {engine}')
@@ -522,13 +565,20 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
         if path == '/api/config':
             try:
                 data = self._read_json_body()
-                save_env_keys(data if isinstance(data, dict) else {})
+                if not isinstance(data, dict):
+                    self._send_api_error(400, 'upstream', 'Expected a JSON object.')
+                    return
+                save_env_keys(data)
                 self._send_json(200, {
                     'ok': True,
                     'serpConfigured': bool(os.environ.get('SERPAPI_API_KEY', '').strip()),
                     'apifyConfigured': bool(os.environ.get('APIFY_API_TOKEN', '').strip()),
                     'apifyActorId': os.environ.get('APIFY_ACTOR_ID', 'streamers/youtube-scraper') or 'streamers/youtube-scraper',
                 })
+            except OverflowError:
+                self._send_api_error(413, 'upstream', 'Request body too large.')
+            except (ValueError, json.JSONDecodeError):
+                self._send_api_error(400, 'upstream', 'Invalid JSON body.')
             except Exception as e:
                 self._send_api_error(500, 'upstream', f'Failed to save config: {e}')
             return
@@ -563,19 +613,24 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
                 if not isinstance(data, list):
                     self._send_api_error(400, 'upstream', 'Expected a JSON array of lists.')
                     return
-                lists_path = get_lists_path()
-                data_dir = os.path.dirname(lists_path)
-                os.makedirs(data_dir, exist_ok=True)
-                fd, tmp_path = tempfile.mkstemp(prefix='.lists_', suffix='.tmp', dir=data_dir)
-                try:
-                    with os.fdopen(fd, 'w', encoding='utf-8') as f:
-                        json.dump(data, f, indent=2)
-                    os.replace(tmp_path, lists_path)
-                except Exception:
-                    if os.path.exists(tmp_path):
-                        os.unlink(tmp_path)
-                    raise
+                with _LISTS_LOCK:
+                    lists_path = get_lists_path()
+                    data_dir = os.path.dirname(lists_path) or '.'
+                    os.makedirs(data_dir, exist_ok=True)
+                    fd, tmp_path = tempfile.mkstemp(prefix='.lists_', suffix='.tmp', dir=data_dir)
+                    try:
+                        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                            json.dump(data, f, indent=2)
+                        os.replace(tmp_path, lists_path)
+                    except Exception:
+                        if os.path.exists(tmp_path):
+                            os.unlink(tmp_path)
+                        raise
                 self._send_json(200, {'ok': True, 'count': len(data)})
+            except OverflowError:
+                self._send_api_error(413, 'upstream', 'Request body too large.')
+            except (ValueError, json.JSONDecodeError):
+                self._send_api_error(400, 'upstream', 'Invalid JSON body.')
             except Exception as e:
                 self._send_api_error(500, 'upstream', f'Failed to save lists: {e}')
             return

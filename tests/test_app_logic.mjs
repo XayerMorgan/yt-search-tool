@@ -1,0 +1,160 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+function loadAppSandbox() {
+  const code = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const storage = new Map();
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    Date,
+    RegExp,
+    JSON,
+    Math,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    URL,
+    Blob,
+    Headers: class Headers { constructor() {} set() {} },
+    localStorage: {
+      getItem: k => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: k => storage.delete(k)
+    },
+    window: {
+      innerWidth: 1440,
+      matchMedia: () => ({ matches: false })
+    },
+    document: {
+      documentElement: { setAttribute() {} },
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener: () => {}
+    },
+    requestAnimationFrame: fn => fn()
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(
+    code + '\n;this.__EXPORTS = { App, QueryBuilder, ExportManager, ResultsManager, parseNumericStat, formatNumber, extractVideoId, escapeHtml, highlightText };',
+    sandbox
+  );
+  return sandbox.__EXPORTS;
+}
+
+test('QueryBuilder.build formats AND, OR, XOR, and NOT segments accurately', () => {
+  const { App, QueryBuilder } = loadAppSandbox();
+  App.state.baseQuery = 'local AI';
+  const q = QueryBuilder.build({
+    and: ['workflow', 'privacy'],
+    or: ['LM Studio', 'Ollama'],
+    xand: ['gguf'],
+    xor: ['FastAPI', 'Django'],
+    negative: ['sponsored', 'short clip']
+  });
+  assert.equal(q, 'local AI "workflow" "privacy" ("LM Studio" OR "Ollama") ("FastAPI" OR "Django") -sponsored -"short clip"');
+});
+
+test('QueryBuilder.filter enforces XAND, XOR, NOT, Unicode boundaries, and date bounds', () => {
+  const { App, QueryBuilder } = loadAppSandbox();
+  App.state.dateRange = '1w';
+  const raw = [
+    { id: '1', title: 'Python FastAPI Guide', channel: 'Dev', snippet: 'Clean workflow', publishedDate: '2 days ago' },
+    { id: '2', title: 'Python FastAPI vs Django', channel: 'Dev', snippet: 'Both frameworks', publishedDate: '2 days ago' },
+    { id: '3', title: 'Python Django Sponsored', channel: 'Dev', snippet: 'Paid promo', publishedDate: '2 days ago' },
+    { id: '4', title: 'Python Django Deep Dive', channel: 'Dev', snippet: 'Old video', publishedDate: '3 months ago' },
+    { id: '5', title: 'Pythonic Django Intro', channel: 'Dev', snippet: 'Substring only', publishedDate: '1 day ago' }
+  ];
+  const res = QueryBuilder.filter(raw, {
+    and: [],
+    or: [],
+    xand: ['python'],
+    xor: ['FastAPI', 'Django'],
+    negative: ['sponsored']
+  });
+  assert.equal(res.items.length, 1);
+  assert.equal(res.items[0].id, '1');
+  assert.equal(res.droppedBy.xor, 1);
+  assert.equal(res.droppedBy.negative, 1);
+  assert.equal(res.droppedBy.date, 1);
+  assert.equal(res.droppedBy.xand, 1);
+});
+
+test('QueryBuilder.filter handles 10,000 items within 250ms', () => {
+  const { App, QueryBuilder } = loadAppSandbox();
+  App.state.dateRange = 'any';
+  const raw = Array.from({ length: 10000 }, (_, i) => ({
+    id: `v${i}`,
+    title: i % 2 === 0 ? `Python FastAPI tutorial ${i}` : `Rust Axum tutorial ${i}`,
+    channel: 'BenchChannel',
+    snippet: i % 10 === 0 ? 'sponsored review' : 'clean walkthrough',
+    publishedDate: '3 days ago'
+  }));
+  const t0 = performance.now();
+  const res = QueryBuilder.filter(raw, {
+    and: [],
+    or: [],
+    xand: ['python'],
+    xor: ['FastAPI', 'Django'],
+    negative: ['sponsored']
+  });
+  const elapsedMs = performance.now() - t0;
+  assert.equal(res.items.length, 4000);
+  assert.ok(elapsedMs < 250, `10k filter took ${elapsedMs.toFixed(1)}ms (>250ms)`);
+});
+
+test('ResultsManager.getItemsToSave prefers selected items over kept items', () => {
+  const { App, ResultsManager } = loadAppSandbox();
+  App.state.results = [
+    { id: 'a', kept: true, url: 'https://youtu.be/aaaaaaaaaaa' },
+    { id: 'b', kept: null, url: 'https://youtu.be/bbbbbbbbbbb' },
+    { id: 'c', kept: false, url: 'https://youtu.be/ccccccccccc' }
+  ];
+  App.state.selected = new Set(['b', 'c']);
+  const sel = ResultsManager.getItemsToSave();
+  assert.equal(sel.source, 'selected');
+  assert.deepEqual(sel.items.map(i => i.id), ['b', 'c']);
+
+  App.state.selected.clear();
+  const kept = ResultsManager.getItemsToSave();
+  assert.equal(kept.source, 'kept');
+  assert.deepEqual(kept.items.map(i => i.id), ['a']);
+});
+
+test('ExportManager formats URLs, Markdown, and CSV with escaping', () => {
+  const { ExportManager } = loadAppSandbox();
+  ExportManager.items = [
+    { title: 'Hello [World], "Test"', channel: 'Ch,1', views: '1200', publishedDate: '1 day ago', url: 'https://youtu.be/dQw4w9WgXcQ' }
+  ];
+  ExportManager.format = 'urls';
+  assert.equal(ExportManager.formatContent(), 'https://youtu.be/dQw4w9WgXcQ');
+
+  ExportManager.format = 'markdown';
+  assert.equal(ExportManager.formatContent(), '- [Hello World, "Test"](https://youtu.be/dQw4w9WgXcQ)');
+
+  ExportManager.format = 'csv';
+  const csv = ExportManager.formatContent();
+  assert.ok(csv.startsWith('Title,Channel,Views,Published,URL\n'));
+  assert.ok(csv.includes('"Hello [World], ""Test"""'));
+});
+
+test('parseNumericStat and extractVideoId handle edge cases', () => {
+  const { parseNumericStat, extractVideoId } = loadAppSandbox();
+  assert.equal(parseNumericStat('1.5M'), 1500000);
+  assert.equal(parseNumericStat('12,345'), 12345);
+  assert.equal(parseNumericStat(''), 0);
+  assert.equal(extractVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10s'), 'dQw4w9WgXcQ');
+  assert.equal(extractVideoId('https://youtu.be/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(extractVideoId('https://www.youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(extractVideoId('not-a-url'), '');
+});
