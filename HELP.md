@@ -67,10 +67,11 @@ Because YouTube's search engine sometimes ignores strict boolean constraints in 
 - **Bulk Actions:** `Keep All`, `Dismiss All`, `Export Kept`, or `Save to List`.
 - **Inline Preview:** Preview videos directly inside the app or open them on YouTube.
 
-### Saved Lists Panel
+### Saved Lists & Collection Tray
 - Create named lists to organize curated YouTube URLs across multiple searches.
-- Export any list as plain-text URLs for external scripts, playlists, or research notes.
-- All lists are stored locally in your browser.
+- Use the right-docked **Collection Tray** to drag-and-drop or press `A` to collect videos, click any recent tray item to preview it inline, or click `×` to remove it (with Undo).
+- Copy or download any list as **Plain URLs**, **Markdown**, or **CSV**, or back up/import all lists as JSON.
+- All lists are persisted locally in `lists.json` via `/api/lists` (with browser fallback).
 
 ---
 
@@ -78,14 +79,17 @@ Because YouTube's search engine sometimes ignores strict boolean constraints in 
 
 | Shortcut | Action |
 | :--- | :--- |
-| `Ctrl` + `Enter` | Run search from anywhere on the Search tab |
+| `/` | Focus the Base Search Query bar |
+| `Ctrl` + `Enter` | Run search from Search or Results view |
 | `Enter` (in Base Query) | Run search immediately |
 | `1` – `4` | Switch panels (`1` Search, `2` Results, `3` Saved Lists, `4` Settings) |
 | `J` / `K` | Move focus to next / previous result card |
-| `A` / `X` | Keep (`A`) or Dismiss (`X`) the focused result card |
+| `Space` | Toggle selection on the focused result card |
+| `A` | Add selected (or focused) video(s) to the active Collection Tray list |
+| `X` / `D` | Hide selected (or focused) video(s) with Undo |
 | `P` / `O` | Preview inline (`P`) or Open on YouTube (`O`) |
 | `?` | Open the Help, Operators & Shortcuts modal |
-| `Esc` | Close the active modal or dialog |
+| `Esc` | Close active modal/popover, clear selection, or cancel search |
 
 ---
 
@@ -97,7 +101,7 @@ YT Search Pro never sends your API keys to any third-party backend—only to the
 1. Open the **Settings** tab (`4`).
 2. Paste your **SerpAPI Key** (`serpapi.com/manage-api-key`) or **Apify Token**.
 3. Click **Test Connection** to verify your key works.
-4. Click **Save Settings** — this saves keys to browser storage and syncs them to `.env` via `/api/config`.
+4. Click **Save Settings** — this stores your keys strictly in your local `.env` file via `/api/config` (never in browser storage).
 
 ### Option B: `.env` File
 Copy `.env.example` to `.env` in the project root:
