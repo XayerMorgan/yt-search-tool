@@ -99,6 +99,9 @@ def save_env_keys(updates):
     if 'apifyActorId' in updates:
         actor = _sanitize_env_value(updates['apifyActorId'])
         keys_map['APIFY_ACTOR_ID'] = actor or 'streamers/youtube-scraper'
+    if 'lmStudioUrl' in updates:
+        lm_url = _sanitize_env_value(updates['lmStudioUrl'])
+        keys_map['LMSTUDIO_URL'] = lm_url or 'http://127.0.0.1:1234'
 
     if not keys_map:
         return
@@ -237,6 +240,34 @@ def _map_upstream_error(status, body_bytes, engine):
         msg = raw_msg or f'{engine.upper()} returned HTTP {status}.'
 
     return {'kind': kind, 'status': status, 'message': msg, 'details': raw_msg}
+
+
+def _validate_loopback_url(raw_url):
+    url = (raw_url or 'http://127.0.0.1:1234').strip().rstrip('/')
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ('http', 'https') or (parsed.hostname or '').lower() not in ('127.0.0.1', 'localhost'):
+        return None
+    return url
+
+
+def _build_digest_prompt(list_name, items):
+    lines = []
+    for idx, item in enumerate(items[:40], 1):
+        title = str(item.get('title') or 'Untitled').strip()
+        channel = str(item.get('channel') or '').strip()
+        views = str(item.get('views') or '').strip()
+        date = str(item.get('publishedDate') or '').strip()
+        url = str(item.get('url') or '').strip()
+        meta = ' · '.join(p for p in (channel, f'{views} views' if views else '', date) if p)
+        lines.append(f'{idx}. {title}' + (f' ({meta})' if meta else '') + (f' — {url}' if url else ''))
+    return (
+        f'Collection: "{list_name}" ({len(items)} YouTube videos)\n\n'
+        + '\n'.join(lines)
+        + '\n\nProduce a concise Markdown research brief with:\n'
+        '1. **Key Themes** (2-4 bullet takeaways across these videos)\n'
+        '2. **Recommended Watch Order** (top 3-5 videos to watch first and why)\n'
+        '3. **Gaps / Next Search Ideas** (2 suggested follow-up YouTube Boolean queries)'
+    )
 
 
 class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
@@ -538,6 +569,76 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
 
         self._send_api_error(400, 'upstream', f'Unknown engine: {engine}')
 
+    def _handle_ai_digest(self):
+        try:
+            payload = self._read_json_body()
+        except OverflowError:
+            self._send_api_error(413, 'upstream', 'Request body too large.')
+            return
+        except Exception:
+            self._send_api_error(400, 'upstream', 'Invalid JSON body.')
+            return
+        if not isinstance(payload, dict):
+            self._send_api_error(400, 'upstream', 'Expected a JSON object.')
+            return
+
+        list_name = str(payload.get('listName') or 'Collection').strip() or 'Collection'
+        items = payload.get('items') or []
+        if not isinstance(items, list) or not items:
+            self._send_api_error(400, 'upstream', 'Provide at least one video to summarize.')
+            return
+
+        raw_base = payload.get('lmStudioUrl') or os.environ.get('LMSTUDIO_URL') or 'http://127.0.0.1:1234'
+        base_url = _validate_loopback_url(raw_base)
+        if not base_url:
+            self._send_api_error(400, 'upstream', 'Local AI URL must point to localhost or 127.0.0.1.')
+            return
+
+        if os.environ.get('MOCK_AI') == '1':
+            mock_md = (
+                f'### Local AI Digest — {list_name}\n\n'
+                f'**Key Themes**\n- Curated {len(items)} videos focused on {list_name}.\n\n'
+                f'**Recommended Watch Order**\n1. Start with **{items[0].get("title", "Video 1")}** for core context.'
+            )
+            self._send_json(200, {'ok': True, 'digest': mock_md, 'model': 'mock-lmstudio-local'})
+            return
+
+        prompt = _build_digest_prompt(list_name, items)
+        body = {
+            'messages': [
+                {'role': 'system', 'content': 'You are a concise YouTube research assistant. Output clean Markdown.'},
+                {'role': 'user', 'content': prompt},
+            ],
+            'temperature': 0.3,
+            'max_tokens': 700,
+        }
+        req = urllib.request.Request(
+            f'{base_url}/v1/chat/completions',
+            data=json.dumps(body).encode('utf-8'),
+            headers={'Content-Type': 'application/json', 'Accept': 'application/json'},
+            method='POST',
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = json.loads(resp.read().decode('utf-8'))
+                choices = data.get('choices') or []
+                content = (choices[0].get('message') or {}).get('content', '').strip() if choices else ''
+                if not content:
+                    self._send_api_error(502, 'upstream', 'LM Studio returned an empty response.')
+                    return
+                self._send_json(200, {'ok': True, 'digest': content, 'model': data.get('model') or 'local-llm'})
+        except urllib.error.HTTPError as e:
+            self._send_api_error(e.code, 'upstream', f'LM Studio returned HTTP {e.code}. Make sure a model is loaded.')
+        except urllib.error.URLError as e:
+            self._send_api_error(
+                502,
+                'network',
+                f'Could not reach LM Studio at {base_url}. Start LM Studio Local Server and load a model.',
+                str(e.reason),
+            )
+        except Exception as e:
+            self._send_api_error(500, 'upstream', f'Local AI digest failed: {e}')
+
     def do_GET(self):
         if not self._check_host():
             self.send_error(403, 'Forbidden Host')
@@ -551,6 +652,7 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
                 'serpConfigured': bool(os.environ.get('SERPAPI_API_KEY', '').strip()),
                 'apifyConfigured': bool(os.environ.get('APIFY_API_TOKEN', '').strip()),
                 'apifyActorId': os.environ.get('APIFY_ACTOR_ID', 'streamers/youtube-scraper') or 'streamers/youtube-scraper',
+                'lmStudioUrl': os.environ.get('LMSTUDIO_URL', 'http://127.0.0.1:1234') or 'http://127.0.0.1:1234',
             }
             self._send_json(200, cfg)
             return
@@ -631,6 +733,7 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
                     'serpConfigured': bool(os.environ.get('SERPAPI_API_KEY', '').strip()),
                     'apifyConfigured': bool(os.environ.get('APIFY_API_TOKEN', '').strip()),
                     'apifyActorId': os.environ.get('APIFY_ACTOR_ID', 'streamers/youtube-scraper') or 'streamers/youtube-scraper',
+                    'lmStudioUrl': os.environ.get('LMSTUDIO_URL', 'http://127.0.0.1:1234') or 'http://127.0.0.1:1234',
                 })
             except OverflowError:
                 self._send_api_error(413, 'upstream', 'Request body too large.')
@@ -646,6 +749,10 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
 
         if path == '/api/test':
             self._handle_test()
+            return
+
+        if path == '/api/ai/digest':
+            self._handle_ai_digest()
             return
 
         self.send_error(404, 'Not Found')

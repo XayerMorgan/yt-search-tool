@@ -620,6 +620,11 @@
                   <span class="toggle-text" id="pref-autokeep-label">On</span>
                 </label>
               </div>
+              <div class="form-group">
+                <label class="form-label" for="lmstudio-url-input">LM Studio Local URL (AI Digest)</label>
+                <input type="url" class="form-input" id="lmstudio-url-input" placeholder="http://127.0.0.1:1234" value="http://127.0.0.1:1234">
+                <span class="form-hint">Loopback only (<code>127.0.0.1</code> / <code>localhost</code>) — 100% offline inference.</span>
+              </div>
             </div>
           </div>
 
@@ -693,6 +698,9 @@
         <button type="button" class="btn btn-ghost btn-sm tray-play-all-btn" id="tray-play-all-btn" title="Open up to 50 videos as an instant YouTube playlist">
           <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
           Play All on YouTube
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm tray-play-all-btn" id="tray-ai-digest-btn" title="Generate a local Markdown research brief via LM Studio">
+          ✦ Local AI Digest
         </button>
       </div>
     </div>
@@ -836,6 +844,27 @@
     <div class="modal-footer">
       <button type="button" class="btn btn-ghost" data-close-modal="modal-save-preset">Cancel</button>
       <button type="button" class="btn btn-primary" id="save-preset-confirm-btn">Save Preset</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- ── Modal: Local AI Digest (LM Studio) ── -->
+<div id="modal-ai-digest" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="ai-digest-title" aria-hidden="true">
+  <div class="modal-box modal-box-wide">
+    <div class="modal-header">
+      <h2 class="modal-title" id="ai-digest-title">✦ Local AI Research Digest</h2>
+      <button type="button" class="modal-close" data-close-modal="modal-ai-digest" aria-label="Close AI digest modal">✕</button>
+    </div>
+    <div class="url-count-bar">
+      <span id="ai-digest-status">Connecting to local LM Studio…</span>
+      <span class="meta-pill" id="ai-digest-model" hidden></span>
+    </div>
+    <textarea id="ai-digest-output" readonly spellcheck="false" rows="14" aria-label="Local AI research digest Markdown" style="width:100%;min-height:260px;font-family:var(--font-mono);font-size:12.5px;background:var(--surface-0);color:var(--text);border:1px solid var(--line);border-radius:var(--r-2);padding:12px;resize:vertical;"></textarea>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-ghost" data-close-modal="modal-ai-digest">Close</button>
+      <button type="button" class="btn btn-secondary" id="ai-digest-download-btn" disabled>Download .md</button>
+      <button type="button" class="btn btn-primary" id="ai-digest-copy-btn" disabled>Copy Markdown</button>
     </div>
   </div>
 </div>

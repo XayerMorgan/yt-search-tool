@@ -47,7 +47,8 @@ const App = {
     settings: {
       serpConfigured: false,
       apifyConfigured: false,
-      apifyActorId: 'streamers/youtube-scraper'
+      apifyActorId: 'streamers/youtube-scraper',
+      lmStudioUrl: 'http://127.0.0.1:1234'
     },
     prefs: {
       defaultEngine: 'serpapi',
@@ -1470,6 +1471,86 @@ const APIManager = {
   }
 };
 
+// ── Local AI Digest Manager (LM Studio) ───────────────
+const AIDigestManager = {
+  lastName: 'collection',
+  lastMarkdown: '',
+
+  init() {
+    $('ai-digest-copy-btn')?.addEventListener('click', () => {
+      if (this.lastMarkdown) copyToClipboard(this.lastMarkdown);
+    });
+    $('ai-digest-download-btn')?.addEventListener('click', () => {
+      if (!this.lastMarkdown) return;
+      const base = (this.lastName || 'collection').toLowerCase().replace(/[^a-z0-9-_]+/g, '-').replace(/^-|-$/g, '') || 'collection';
+      const blob = new Blob([this.lastMarkdown], { type: 'text/markdown;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${base}-digest.md`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(a.href);
+      Toast.show(`Downloaded ${base}-digest.md`, 'success');
+    });
+  },
+
+  async run(listName, items) {
+    if (!items || !items.length) {
+      Toast.show('Add at least one video before generating a digest.', 'warn');
+      return;
+    }
+    this.lastName = listName || 'Collection';
+    this.lastMarkdown = '';
+    const titleEl = $('ai-digest-title');
+    const statusEl = $('ai-digest-status');
+    const modelEl = $('ai-digest-model');
+    const outEl = $('ai-digest-output');
+    const copyBtn = $('ai-digest-copy-btn');
+    const dlBtn = $('ai-digest-download-btn');
+
+    if (titleEl) titleEl.textContent = `✦ Local AI Digest — ${this.lastName}`;
+    if (statusEl) statusEl.textContent = `Summarizing ${items.length} video${items.length !== 1 ? 's' : ''} via LM Studio (${App.state.settings.lmStudioUrl})…`;
+    if (modelEl) { modelEl.hidden = true; modelEl.textContent = ''; }
+    if (outEl) outEl.value = 'Generating local research brief…';
+    if (copyBtn) copyBtn.disabled = true;
+    if (dlBtn) dlBtn.disabled = true;
+
+    ModalManager.open('modal-ai-digest');
+
+    try {
+      const res = await apiFetch('/api/ai/digest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          listName: this.lastName,
+          items: items.slice(0, 40),
+          lmStudioUrl: App.state.settings.lmStudioUrl
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.error) {
+        const msg = data.error?.message || `HTTP ${res.status}`;
+        if (statusEl) statusEl.textContent = 'LM Studio unavailable';
+        if (outEl) outEl.value = `Could not generate local digest.\n\n${msg}\n\nTip: Open LM Studio → Developer / Local Server → Start Server (default http://127.0.0.1:1234), load any model, and try again.`;
+        return;
+      }
+      this.lastMarkdown = data.digest || '';
+      if (statusEl) statusEl.textContent = `Generated 100% locally (${items.length} video${items.length !== 1 ? 's' : ''})`;
+      if (modelEl && data.model) {
+        modelEl.textContent = data.model;
+        modelEl.hidden = false;
+      }
+      if (outEl) outEl.value = this.lastMarkdown;
+      if (copyBtn) copyBtn.disabled = !this.lastMarkdown;
+      if (dlBtn) dlBtn.disabled = !this.lastMarkdown;
+    } catch (err) {
+      if (statusEl) statusEl.textContent = 'Local server error';
+      if (outEl) outEl.value = `Failed to reach local server: ${err.message}`;
+    }
+  }
+};
+
 // ── Export Manager (Plain URLs / Markdown / CSV / Download) ──
 const ExportManager = {
   items: [],
@@ -2668,6 +2749,9 @@ const ListsManager = {
             <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
             Play All on YouTube
           </button>
+          <button type="button" class="btn btn-ghost btn-sm btn-ai-digest-list" ${allItems.length ? '' : 'disabled'}>
+            ✦ Local AI Digest
+          </button>
           <button type="button" class="btn btn-blue btn-sm btn-export-list" ${allItems.length ? '' : 'disabled'}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             Export / Download
@@ -2724,6 +2808,9 @@ const ListsManager = {
     div.querySelector('.btn-delete-list').addEventListener('click', () => this.deleteList(name));
     div.querySelector('.btn-play-list').addEventListener('click', () => {
       openYoutubePlaylist(allItems, `list "${name}"`);
+    });
+    div.querySelector('.btn-ai-digest-list').addEventListener('click', () => {
+      AIDigestManager.run(name, allItems);
     });
     div.querySelector('.btn-export-list').addEventListener('click', () => {
       ExportManager.open(allItems, `list "${name}"`, name);
@@ -2851,6 +2938,7 @@ const SettingsManager = {
         App.state.settings.serpConfigured = !!cfg.serpConfigured;
         App.state.settings.apifyConfigured = !!cfg.apifyConfigured;
         if (cfg.apifyActorId) App.state.settings.apifyActorId = cfg.apifyActorId;
+        if (cfg.lmStudioUrl) App.state.settings.lmStudioUrl = cfg.lmStudioUrl;
       }
     } catch {
       App.state.serverOnline = false;
@@ -2886,6 +2974,7 @@ const SettingsManager = {
       apifyInput.placeholder = App.state.settings.apifyConfigured ? 'Configured (leave blank to keep)' : 'Paste your Apify token…';
     }
     if ($('actor-id-input')) $('actor-id-input').value = App.state.settings.apifyActorId || 'streamers/youtube-scraper';
+    if ($('lmstudio-url-input')) $('lmstudio-url-input').value = App.state.settings.lmStudioUrl || 'http://127.0.0.1:1234';
 
     if ($('pref-default-engine')) $('pref-default-engine').value = App.state.prefs.defaultEngine;
     if ($('pref-default-max')) $('pref-default-max').value = App.state.prefs.defaultMaxResults;
@@ -2902,6 +2991,8 @@ const SettingsManager = {
   syncKeysFromInputs() {
     const actor = $('actor-id-input');
     if (actor) App.state.settings.apifyActorId = actor.value.trim() || 'streamers/youtube-scraper';
+    const lm = $('lmstudio-url-input');
+    if (lm) App.state.settings.lmStudioUrl = lm.value.trim() || 'http://127.0.0.1:1234';
 
     if ($('pref-default-engine')) App.state.prefs.defaultEngine = $('pref-default-engine').value;
     if ($('pref-default-max')) App.state.prefs.defaultMaxResults = Math.max(1, Math.min(100, parseInt($('pref-default-max').value, 10) || 20));
@@ -2913,7 +3004,7 @@ const SettingsManager = {
   async save(options = {}) {
     const silent = !!options.silent;
     this.syncKeysFromInputs();
-    const { apifyActorId } = App.state.settings;
+    const { apifyActorId, lmStudioUrl } = App.state.settings;
 
     // Also update current session with saved prefs
     App.state.apiEngine = App.state.prefs.defaultEngine;
@@ -2926,7 +3017,7 @@ const SettingsManager = {
 
     const serpVal = $('serpapi-key-input')?.value.trim() || '';
     const apifyVal = $('apify-token-input')?.value.trim() || '';
-    const body = { apifyActorId };
+    const body = { apifyActorId, lmStudioUrl };
     if (serpVal) body.serpApiKey = serpVal;
     if (apifyVal) body.apifyToken = apifyVal;
 
@@ -3229,6 +3320,13 @@ const CollectionTray = {
       if (!items.length) { Toast.show('Active list is empty.', 'warn'); return; }
       openYoutubePlaylist(items, `list "${name}"`);
     });
+
+    $('tray-ai-digest-btn')?.addEventListener('click', () => {
+      const name = this.getActiveListName() || 'collection';
+      const items = this.getActiveItems();
+      if (!items.length) { Toast.show('Active list is empty.', 'warn'); return; }
+      AIDigestManager.run(name, items);
+    });
   },
 
   getActiveListName() {
@@ -3322,6 +3420,7 @@ const CollectionTray = {
     const items = this.getActiveItems();
     if (expLabel) expLabel.textContent = `EXPORT ${items.length} VIDEO${items.length !== 1 ? 'S' : ''}`;
     if ($('tray-play-all-btn')) $('tray-play-all-btn').disabled = items.length === 0;
+    if ($('tray-ai-digest-btn')) $('tray-ai-digest-btn').disabled = items.length === 0;
 
     const latestAll = [...items].reverse();
     const thumbs = latestAll.slice(0, 3);
@@ -3367,6 +3466,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   Nav.init();
   TagInputs.init();
   ExportManager.init();
+  AIDigestManager.init();
   VideoPreview.init();
   ResultsManager.init();
   ListsManager.init();

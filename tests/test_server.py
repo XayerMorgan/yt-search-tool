@@ -246,6 +246,40 @@ class ServerTestCase(unittest.TestCase):
         self.assertEqual(st_get, 200)
         self.assertEqual(json.loads(get_raw)['local llm'], ['aaaaaaaaaaa', 'bbbbbbbbbbb'])
 
+    def test_ai_digest_mock_and_ssrf_guard(self):
+        hdr = {'X-App-Token': server.APP_TOKEN}
+        # Reject non-loopback URL (SSRF protection)
+        st_ssrf, _, _ = self._req(
+            'POST', '/api/ai/digest',
+            body={'listName': 'Test', 'items': [{'title': 'A'}], 'lmStudioUrl': 'https://evil.example.com'},
+            headers=hdr
+        )
+        self.assertEqual(st_ssrf, 400)
+
+        # Reject empty items
+        st_empty, _, _ = self._req('POST', '/api/ai/digest', body={'listName': 'Test', 'items': []}, headers=hdr)
+        self.assertEqual(st_empty, 400)
+
+        # Mock local AI digest succeeds deterministically
+        prev_mock = os.environ.get('MOCK_AI')
+        os.environ['MOCK_AI'] = '1'
+        try:
+            st_ok, _, raw = self._req(
+                'POST', '/api/ai/digest',
+                body={'listName': 'Polti', 'items': [{'title': '36 Dramatic Situations'}]},
+                headers=hdr
+            )
+            self.assertEqual(st_ok, 200)
+            parsed = json.loads(raw)
+            self.assertTrue(parsed['ok'])
+            self.assertIn('Polti', parsed['digest'])
+            self.assertEqual(parsed['model'], 'mock-lmstudio-local')
+        finally:
+            if prev_mock is None:
+                os.environ.pop('MOCK_AI', None)
+            else:
+                os.environ['MOCK_AI'] = prev_mock
+
 
 if __name__ == '__main__':
     unittest.main()
