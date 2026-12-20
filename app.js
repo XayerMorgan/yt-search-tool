@@ -28,6 +28,7 @@ const App = {
     lastRuleBreakdown: null,
     results: [],
     resultsFilter: 'all', // all | kept | pending | dismissed
+    unseenOnly: false,
     resultsSearch: '',
     resultsSort: 'relevance',
     resultsView: 'grid', // list | grid
@@ -42,6 +43,7 @@ const App = {
     lastSavedList: '',
     history: [],
     savedPresets: [],
+    seenByQuery: {},
     settings: {
       serpConfigured: false,
       apifyConfigured: false,
@@ -995,6 +997,85 @@ const QueryBuilder = {
   }
 };
 
+// ── Watchlist Seen Tracker ("New Since Last Run") ──────
+const SeenTracker = {
+  STORAGE_KEY: 'yt_seen_by_query',
+  MAX_QUERIES: 150,
+  MAX_IDS_PER_QUERY: 300,
+
+  normalizeKey(queryStr) {
+    return String(queryStr || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  },
+
+  async load() {
+    let localObj = {};
+    try {
+      const raw = localStorage.getItem(this.STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) localObj = parsed;
+    } catch {}
+    try {
+      const res = await apiFetch('/api/seen');
+      if (res.ok) {
+        const serverObj = await res.json();
+        if (serverObj && typeof serverObj === 'object' && !Array.isArray(serverObj) && Object.keys(serverObj).length > 0) {
+          App.state.seenByQuery = serverObj;
+          localStorage.setItem(this.STORAGE_KEY, JSON.stringify(serverObj));
+          return;
+        }
+      }
+    } catch {}
+    App.state.seenByQuery = localObj;
+  },
+
+  annotateAndRecord(queryStr, results) {
+    const key = this.normalizeKey(queryStr);
+    if (!key || !Array.isArray(results)) return { isRepeat: false, unseenCount: 0 };
+    const prevList = App.state.seenByQuery[key];
+    const isRepeat = Array.isArray(prevList) && prevList.length > 0;
+    const prevSet = new Set(isRepeat ? prevList : []);
+
+    let unseenCount = 0;
+    const merged = [...prevSet];
+    for (const r of results) {
+      const vid = extractVideoId(r.url) || r.id || '';
+      if (!vid) {
+        r._isUnseen = false;
+        continue;
+      }
+      if (isRepeat && !prevSet.has(vid)) {
+        r._isUnseen = true;
+        unseenCount++;
+      } else {
+        r._isUnseen = false;
+      }
+      if (!prevSet.has(vid)) {
+        prevSet.add(vid);
+        merged.push(vid);
+      }
+    }
+
+    App.state.seenByQuery[key] = merged.slice(-this.MAX_IDS_PER_QUERY);
+    const keys = Object.keys(App.state.seenByQuery);
+    if (keys.length > this.MAX_QUERIES) {
+      delete App.state.seenByQuery[keys[0]];
+    }
+    this.persist();
+    return { isRepeat, unseenCount };
+  },
+
+  persist() {
+    try {
+      localStorage.setItem(this.STORAGE_KEY, JSON.stringify(App.state.seenByQuery));
+    } catch {}
+    apiFetch('/api/seen', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(App.state.seenByQuery)
+    }).catch(() => {});
+  }
+};
+
 // ── Saved Query Presets Manager (Vertical Leap) ────────
 const PresetsManager = {
   STORAGE_KEY: 'yt_saved_presets',
@@ -1322,6 +1403,8 @@ const APIManager = {
         r._order = idx;
       });
 
+      const seenDiff = SeenTracker.annotateAndRecord(rawQuery, finalResults);
+      App.state.unseenOnly = false;
       App.state.results = finalResults;
       App.state.hasSearched = true;
       App.state.lastRuleBreakdown = {
@@ -1359,7 +1442,8 @@ const APIManager = {
       if (finalResults.length === 0) {
         Toast.show(`No videos matched all your rules (${raw.length} raw from ${engineLabel}).`, 'warn');
       } else {
-        Toast.show(`Found ${finalResults.length} video${finalResults.length !== 1 ? 's' : ''} via ${engineLabel}.`, 'success');
+        const diffNote = seenDiff.isRepeat ? ` (${seenDiff.unseenCount} new since last run)` : '';
+        Toast.show(`Found ${finalResults.length} video${finalResults.length !== 1 ? 's' : ''} via ${engineLabel}${diffNote}.`, 'success');
       }
     } catch (err) {
       if (seq !== this._searchSeq) return;
@@ -1510,6 +1594,15 @@ const ResultsManager = {
       tab.addEventListener('click', () => this.setFilterTab(tab.dataset.filter, true));
     });
 
+    $('unseen-only-btn')?.addEventListener('click', () => {
+      App.state.unseenOnly = !App.state.unseenOnly;
+      const btn = $('unseen-only-btn');
+      btn?.classList.toggle('active', App.state.unseenOnly);
+      btn?.setAttribute('aria-pressed', String(App.state.unseenOnly));
+      App.state.focusedResultIdx = -1;
+      this.render();
+    });
+
     $('results-filter-input')?.addEventListener('input', e => {
       App.state.resultsSearch = e.target.value.trim().toLowerCase();
       App.state.focusedResultIdx = -1;
@@ -1560,6 +1653,7 @@ const ResultsManager = {
     if (f === 'kept') list = list.filter(r => r.kept === true);
     else if (f === 'pending') list = list.filter(r => r.kept === null);
     else if (f === 'dismissed') list = list.filter(r => r.kept === false);
+    if (App.state.unseenOnly) list = list.filter(r => r._isUnseen === true);
 
     const q = App.state.resultsSearch;
     if (q) {
@@ -1812,6 +1906,7 @@ const ResultsManager = {
           ${isSelected ? '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
         </button>
         ${isKept ? '<span class="kept-glass-badge">✓ Kept</span>' : ''}
+        ${result._isUnseen ? '<span class="unseen-badge">★ Unseen</span>' : ''}
         ${this.isRecentVideo(result.publishedDate) ? '<span class="new-badge">New</span>' : ''}
         <button type="button" class="result-thumb" title="Preview video inline" aria-label="Preview ${escapeHtml(result.title)}">
           <img src="${escapeHtml(result.thumbnail)}" alt="" loading="lazy" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 320 180%22><rect width=%22320%22 height=%22180%22 fill=%22%231c2036%22/><text x=%22160%22 y=%2295%22 text-anchor=%22middle%22 fill=%22%238f99b8%22 font-size=%2214%22 font-family=%22sans-serif%22>No preview</text></svg>'">
@@ -1995,12 +2090,20 @@ const ResultsManager = {
     const kept = App.state.results.filter(r => r.kept === true).length;
     const pending = App.state.results.filter(r => r.kept === null).length;
     const dismissed = App.state.results.filter(r => r.kept === false).length;
+    const unseen = App.state.results.filter(r => r._isUnseen === true).length;
     const selectedCount = App.state.selected.size;
 
     if ($('count-all')) $('count-all').textContent = total;
     if ($('count-kept')) $('count-kept').textContent = kept;
     if ($('count-pending')) $('count-pending').textContent = pending;
     if ($('count-dismissed')) $('count-dismissed').textContent = dismissed;
+    const unseenBtn = $('unseen-only-btn');
+    if (unseenBtn) {
+      unseenBtn.hidden = unseen === 0;
+      unseenBtn.classList.toggle('active', App.state.unseenOnly && unseen > 0);
+      unseenBtn.setAttribute('aria-pressed', String(App.state.unseenOnly && unseen > 0));
+      if ($('count-unseen')) $('count-unseen').textContent = unseen;
+    }
 
     const el = $('results-stats');
     if (el) {
@@ -3543,6 +3646,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Load persisted data
   await ListsManager.load();
   await PresetsManager.load();
+  await SeenTracker.load();
   QueryBuilder.loadHistory();
   await SettingsManager.init();
   QueryBuilder.updatePreview();

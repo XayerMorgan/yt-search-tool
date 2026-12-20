@@ -228,6 +228,24 @@ class ServerTestCase(unittest.TestCase):
         self.assertEqual(st_get, 200)
         self.assertEqual(json.loads(get_raw)[0]['name'], 'Weekly AI')
 
+    def test_seen_api_crud_and_validation(self):
+        hdr = {'X-App-Token': server.APP_TOKEN}
+        st, _, raw = self._req('GET', '/api/seen')
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw), {})
+
+        st_bad, _, _ = self._req('PUT', '/api/seen', body=['not', 'object'], headers=hdr)
+        self.assertEqual(st_bad, 400)
+
+        seen_map = {'local llm': ['aaaaaaaaaaa', 'bbbbbbbbbbb']}
+        st_put, _, put_raw = self._req('PUT', '/api/seen', body=seen_map, headers=hdr)
+        self.assertEqual(st_put, 200)
+        self.assertEqual(json.loads(put_raw)['queries'], 1)
+
+        st_get, _, get_raw = self._req('GET', '/api/seen')
+        self.assertEqual(st_get, 200)
+        self.assertEqual(json.loads(get_raw)['local llm'], ['aaaaaaaaaaa', 'bbbbbbbbbbb'])
+
 
 if __name__ == '__main__':
     unittest.main()

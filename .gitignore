@@ -3,6 +3,7 @@
 .env.local
 lists.json
 presets.json
+seen.json
 *.key
 *.pem
 

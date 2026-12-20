@@ -55,7 +55,7 @@ function loadAppSandbox() {
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    code + '\n;this.__EXPORTS = { App, QueryBuilder, ExportManager, ResultsManager, PresetsManager, buildYoutubePlaylistUrl, parseNumericStat, formatNumber, extractVideoId, escapeHtml, highlightText };',
+    code + '\n;this.__EXPORTS = { App, QueryBuilder, ExportManager, ResultsManager, PresetsManager, SeenTracker, buildYoutubePlaylistUrl, parseNumericStat, formatNumber, extractVideoId, escapeHtml, highlightText };',
     sandbox
   );
   return sandbox.__EXPORTS;
@@ -241,4 +241,32 @@ test('ResultsManager.excludeChannel adds NOT tag and hides all videos from that 
   assert.equal(App.state.results[2].kept, null);
   assert.equal(App.state.selected.has('1'), false);
   assert.equal(App.state.selected.has('3'), true);
+});
+
+test('SeenTracker flags only newly discovered videos on repeat runs', () => {
+  const { App, SeenTracker, ResultsManager } = loadAppSandbox();
+  SeenTracker.persist = () => {};
+
+  const run1 = [
+    { id: 'v1', url: 'https://youtu.be/aaaaaaaaaaa', kept: null },
+    { id: 'v2', url: 'https://youtu.be/bbbbbbbbbbb', kept: null }
+  ];
+  const diff1 = SeenTracker.annotateAndRecord('Local   AI', run1);
+  assert.equal(diff1.isRepeat, false);
+  assert.equal(diff1.unseenCount, 0);
+  assert.equal(run1[0]._isUnseen, false);
+
+  const run2 = [
+    { id: 'v1', url: 'https://youtu.be/aaaaaaaaaaa', kept: null },
+    { id: 'v3', url: 'https://youtu.be/ccccccccccc', kept: null }
+  ];
+  const diff2 = SeenTracker.annotateAndRecord('local ai', run2);
+  assert.equal(diff2.isRepeat, true);
+  assert.equal(diff2.unseenCount, 1);
+  assert.equal(run2[0]._isUnseen, false);
+  assert.equal(run2[1]._isUnseen, true);
+
+  App.state.results = run2;
+  App.state.unseenOnly = true;
+  assert.deepEqual(Array.from(ResultsManager.getVisibleResults().map(r => r.id)), ['v3']);
 });

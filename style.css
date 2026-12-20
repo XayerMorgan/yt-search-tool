@@ -1340,6 +1340,32 @@ mark.hl { background: transparent; color: var(--accent-300); font-weight: 700; }
 .tray-export-label { font-size: 11px; font-weight: 600; color: var(--text-3); letter-spacing: 0.05em; }
 .tray-export-formats { width: 100%; justify-content: space-between; }
 .tray-export-formats .seg-chip { flex: 1; justify-content: center; }
+.unseen-filter-btn {
+  border-color: color-mix(in oklch, var(--accent-400) 45%, var(--line));
+  color: var(--accent-300);
+}
+.unseen-filter-btn[hidden] { display: none; }
+.unseen-filter-btn.active {
+  background: var(--accent-wash);
+  border-color: var(--accent-400);
+  color: var(--text);
+}
+.unseen-badge {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  z-index: 2;
+  padding: 2px 7px;
+  border-radius: var(--r-pill);
+  background: color-mix(in oklch, var(--accent-500) 90%, #000);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  box-shadow: var(--shadow-1);
+}
+
 .tray-export-btns { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
 .tray-play-all-btn { width: 100%; }
 
