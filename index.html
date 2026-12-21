@@ -7,7 +7,7 @@
   <meta name="app-version" content="__APP_VERSION__">
   <title>YT Search Pro v__APP_VERSION__ — Screening Room</title>
   <meta name="description" content="Advanced YouTube search with OR, AND, XAND, XOR, and negative boolean operators. Curate results, preview videos, and manage saved URL lists locally.">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=__APP_VERSION__">
 </head>
 <body>
 <a href="#main-content" class="skip-link">Skip to main content</a>
@@ -339,6 +339,7 @@
           <div class="quick-bar" id="saved-presets-bar" hidden>
             <span class="quick-bar-label">Saved:</span>
             <div class="recent-chips-list" id="saved-presets-list"></div>
+            <button type="button" class="quick-chip quick-chip-accent" id="check-all-presets-btn" hidden title="Run all saved presets sequentially and combine results into one unified feed">⚡ Check All Presets</button>
           </div>
           <div class="quick-bar" id="recent-searches-bar" hidden>
             <span class="quick-bar-label">Recent:</span>
@@ -969,6 +970,6 @@
 <!-- ── Toast Container ── -->
 <div id="toast-container" role="region" aria-label="Notifications" aria-live="polite" aria-atomic="false"></div>
 
-<script src="app.js?v=2"></script>
+<script src="app.js?v=__APP_VERSION__"></script>
 </body>
 </html>

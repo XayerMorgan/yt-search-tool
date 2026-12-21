@@ -270,3 +270,25 @@ test('SeenTracker flags only newly discovered videos on repeat runs', () => {
   App.state.unseenOnly = true;
   assert.deepEqual(Array.from(ResultsManager.getVisibleResults().map(r => r.id)), ['v3']);
 });
+
+test('PresetsManager.mergeRadarResults deduplicates across presets and tags presetName', () => {
+  const { PresetsManager } = loadAppSandbox();
+  const merged = PresetsManager.mergeRadarResults([
+    {
+      presetName: 'Local AI',
+      items: [
+        { id: '1', url: 'https://youtu.be/aaaaaaaaaaa', title: 'A' },
+        { id: '2', url: 'https://youtu.be/bbbbbbbbbbb', title: 'B' }
+      ]
+    },
+    {
+      presetName: 'Python',
+      items: [
+        { id: '3', url: 'https://www.youtube.com/watch?v=bbbbbbbbbbb', title: 'B dup' },
+        { id: '4', url: 'https://youtu.be/ccccccccccc', title: 'C' }
+      ]
+    }
+  ]);
+  assert.equal(merged.length, 3);
+  assert.deepEqual(Array.from(merged.map(m => m._presetName)), ['Local AI', 'Local AI', 'Python']);
+});

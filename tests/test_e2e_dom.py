@@ -59,6 +59,7 @@ class HeadlessDomE2ETest(unittest.TestCase):
         dom = res.stdout
         self.assertIn(f'v{server.APP_VERSION}', dom)
         self.assertIn('id="save-preset-btn"', dom)
+        self.assertIn('id="check-all-presets-btn"', dom)
         self.assertIn('id="tray-play-all-btn"', dom)
         self.assertIn('id="tray-ai-digest-btn"', dom)
         self.assertIn('id="unseen-only-btn"', dom)

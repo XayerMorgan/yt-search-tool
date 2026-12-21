@@ -1119,6 +1119,129 @@ const PresetsManager = {
     $('preset-name-input')?.addEventListener('keydown', e => {
       if (e.key === 'Enter') { e.preventDefault(); submitPreset(); }
     });
+    $('check-all-presets-btn')?.addEventListener('click', () => this.runAllRadar());
+  },
+
+  mergeRadarResults(batches) {
+    const seenIds = new Set();
+    const merged = [];
+    for (const batch of (batches || [])) {
+      const presetName = batch?.presetName || '';
+      for (const item of (batch?.items || [])) {
+        const key = extractVideoId(item?.url || '') || item?.id || item?.url || '';
+        if (!key || seenIds.has(key)) continue;
+        seenIds.add(key);
+        merged.push({ ...item, _presetName: presetName, _order: merged.length });
+      }
+    }
+    return merged;
+  },
+
+  async runAllRadar() {
+    const presets = App.state.savedPresets || [];
+    if (!presets.length) {
+      Toast.show('Save at least one query preset first.', 'warn');
+      return;
+    }
+    if (App.state.activeAbortController) {
+      App.state.activeAbortController.abort();
+      App.state.activeAbortController = null;
+    }
+    const controller = new AbortController();
+    App.state.activeAbortController = controller;
+    App.state.lastError = null;
+    App.state.lastRuleBreakdown = null;
+
+    const batches = [];
+    let totalUnseen = 0;
+    let totalRaw = 0;
+
+    try {
+      for (let i = 0; i < presets.length; i++) {
+        const p = presets[i];
+        const engine = p.engine || App.state.apiEngine || 'serpapi';
+        LoadingOverlay.show(`Radar (${i + 1}/${presets.length}): ${p.name}…`);
+
+        // Temporarily build query & filter using preset's snapshot
+        const prevBase = App.state.baseQuery;
+        const prevDateRange = App.state.dateRange;
+        const prevAfter = App.state.dateAfter;
+        const prevBefore = App.state.dateBefore;
+        App.state.baseQuery = p.baseQuery || '';
+        App.state.dateRange = p.dateRange || 'any';
+        App.state.dateAfter = p.dateAfter || '';
+        App.state.dateBefore = p.dateBefore || '';
+        const pTerms = {
+          or: Array.isArray(p.terms?.or) ? p.terms.or : [],
+          and: Array.isArray(p.terms?.and) ? p.terms.and : [],
+          xand: Array.isArray(p.terms?.xand) ? p.terms.xand : [],
+          xor: Array.isArray(p.terms?.xor) ? p.terms.xor : [],
+          negative: Array.isArray(p.terms?.negative) ? p.terms.negative : []
+        };
+        const rawQuery = QueryBuilder.build(pTerms);
+
+        try {
+          if (!rawQuery) continue;
+          const res = await apiFetch('/api/search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              engine,
+              query: rawQuery,
+              gl: p.country || 'any',
+              hl: p.language || 'any',
+              max: p.maxResults || 20
+            }),
+            signal: controller.signal
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || data.error) continue;
+          const raw = Array.isArray(data.raw) ? data.raw : [];
+          totalRaw += raw.length;
+          const filtered = QueryBuilder.filter(raw, pTerms).items.slice(0, p.maxResults || 20);
+          const diff = SeenTracker.annotateAndRecord(rawQuery, filtered);
+          if (diff.isRepeat) totalUnseen += diff.unseenCount;
+          filtered.forEach(r => { r.kept = App.state.autoKeep ? true : null; });
+          batches.push({ presetName: p.name, items: filtered });
+        } finally {
+          App.state.baseQuery = prevBase;
+          App.state.dateRange = prevDateRange;
+          App.state.dateAfter = prevAfter;
+          App.state.dateBefore = prevBefore;
+        }
+      }
+
+      const combined = this.mergeRadarResults(batches);
+      App.state.results = combined;
+      App.state.hasSearched = true;
+      App.state.unseenOnly = false;
+      App.state.resultsFilter = 'all';
+      App.state.resultsSearch = '';
+      App.state.focusedResultIdx = -1;
+      App.state.lastQuerySummary = `Radar: ${presets.length} presets`;
+
+      LoadingOverlay.hide();
+      App.state.activeAbortController = null;
+      if ($('results-query-subtitle')) {
+        $('results-query-subtitle').textContent = `Radar across ${presets.length} presets (${combined.length} unique videos from ${totalRaw} raw)`;
+      }
+      ResultsManager.setFilterTab('all', false);
+      Nav.go('results');
+      ResultsManager.render();
+      ResultsManager.updateBadge();
+      Toast.show(
+        `Radar complete: ${combined.length} unique video${combined.length !== 1 ? 's' : ''}${totalUnseen > 0 ? ` (${totalUnseen} unseen)` : ''}.`,
+        'success'
+      );
+    } catch (err) {
+      LoadingOverlay.hide();
+      App.state.activeAbortController = null;
+      if (err.name === 'AbortError') {
+        Toast.show('Preset radar cancelled.', 'info');
+        return;
+      }
+      Toast.show(`Preset radar failed: ${err.message}`, 'error');
+    }
   },
 
   buildCurrentSnapshot(name) {
@@ -1225,13 +1348,16 @@ const PresetsManager = {
   render() {
     const bar = $('saved-presets-bar');
     const list = $('saved-presets-list');
+    const radarBtn = $('check-all-presets-btn');
     if (!bar || !list) return;
     if (!App.state.savedPresets.length) {
       bar.hidden = true;
+      if (radarBtn) radarBtn.hidden = true;
       list.innerHTML = '';
       return;
     }
     bar.hidden = false;
+    if (radarBtn) radarBtn.hidden = App.state.savedPresets.length < 2;
     list.innerHTML = '';
     App.state.savedPresets.forEach(preset => {
       const wrap = document.createElement('span');
@@ -1979,6 +2105,7 @@ const ResultsManager = {
 
     const initial = (result.channel || '?').trim().charAt(0).toUpperCase() || '?';
     const metaParts = [
+      result._presetName ? `<span class="meta-pill">${escapeHtml(result._presetName)}</span>` : '',
       result.channel ? escapeHtml(result.channel) : '',
       result.views ? `${escapeHtml(formatNumber(result.views))} views` : '',
       result.publishedDate ? escapeHtml(result.publishedDate) : ''

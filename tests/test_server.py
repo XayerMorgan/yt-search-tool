@@ -208,6 +208,8 @@ class ServerTestCase(unittest.TestCase):
         st_idx, _, idx_raw = self._req('GET', '/')
         self.assertEqual(st_idx, 200)
         self.assertIn(f'v{expected}'.encode('utf-8'), idx_raw)
+        self.assertIn(f'style.css?v={expected}'.encode('utf-8'), idx_raw)
+        self.assertIn(f'app.js?v={expected}'.encode('utf-8'), idx_raw)
         self.assertNotIn(b'__APP_VERSION__', idx_raw)
 
     def test_presets_api_crud_and_validation(self):
