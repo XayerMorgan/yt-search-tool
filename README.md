@@ -26,12 +26,12 @@ A privacy-focused, locally hosted YouTube search studio that pairs native YouTub
 ## Features
 
 - **Advanced Boolean Query Builder**: Combine native YouTube operators (`OR`, `AND`, `NOT`) with strict local post-filters (`XAND`, `XOR`) and inspect the live `Effective Query` string before searching.
-- **One-Click Starter Presets, Custom Saved Templates & Watchlist Diff**: Test complex queries immediately, save reusable Boolean templates to `presets.json` (`/api/presets`), and automatically badge newly discovered videos (`★ Unseen`) on repeat runs via `seen.json` (`/api/seen`).
+- **Saved Templates, Batch Radar & Watchlist Diff**: Save reusable Boolean templates to `presets.json` (`/api/presets`), run all presets in 1 click (`⚡ Check All Presets`), and automatically badge newly discovered videos (`★ Unseen`) on repeat runs via `seen.json` (`/api/seen`).
 - **Dual Engine Support**: Search via [SerpAPI](https://serpapi.com/) or [Apify](https://apify.com/) (`streamers/youtube-scraper`).
 - **Privacy-First & Local Proxy**: Runs on `http://127.0.0.1:8042` with a token-protected Python server (`server.py`), `.env`-only API key storage (`/api/config`), and atomic `lists.json` persistence (`/api/lists`).
-- **Result Triage, Channel Exclude & Collection Tray**: Keep, hide (with Undo), exclude noisy channels in 1 click, multi-select (`Space` / `Shift+Click`), filter, sort, preview inline, and curate directly in the docked Collection Tray with `/` / `J` / `K` / `Space` / `A` / `X` / `P` / `O` keyboard shortcuts.
-- **Saved Lists, Instant YouTube Playlists & Local AI Digest**: Organize curated YouTube URLs in `lists.json`, launch up to 50 videos back-to-back as an instant YouTube playlist (`Play All on YouTube`), generate offline Markdown research briefs via your local **LM Studio** server (`✦ Local AI Digest`, loopback-only), or copy/download as Plain URLs, Markdown, or CSV.
-- **Visible Build Version QC**: Single-source `VERSION` (`v2.3.0`) displayed in the sidebar footer, Settings, Help modal, `/api/config`, and desktop window title so browser and `.exe` builds can be verified at a glance.
+- **Result Triage, Duration Filter, Channel Exclude & Collection Tray**: Keep, hide (with Undo), filter by video length (`No Shorts ≥1m`, `Short`, `Medium`, `Long 20m+`), sort by date/views/likes/duration, exclude noisy channels in 1 click, multi-select (`Space` / `Shift+Click`), preview inline, and curate directly in the docked Collection Tray.
+- **Annotated Saved Lists, Instant YouTube Playlists & Local AI Digest**: Organize curated YouTube URLs with inline per-video research notes in `lists.json`, launch up to 50 videos back-to-back as an instant YouTube playlist (`Play All on YouTube`), generate offline Markdown research briefs via your local **LM Studio** server (`✦ Local AI Digest`, loopback-only, incorporating your notes), or copy/download as Plain URLs, Markdown, or CSV.
+- **Visible Build Version QC**: Single-source `VERSION` (`v2.4.0`) displayed in the sidebar footer, Settings, Help modal, `/api/config`, version-keyed asset URLs (`?v=2.4.0`), and desktop window title so browser and `.exe` builds can be verified at a glance.
 - **Dark & Light Themes + Responsive Layout**: Accessible keyboard navigation, reduced-motion support, and mobile-friendly bottom navigation.
 - **Standalone Desktop App**: Launch natively via `pywebview` (`desktop.py`) or build `.exe` (Windows) and `.app` (macOS) binaries.
 
@@ -122,7 +122,7 @@ yt-search-tool/
 ├── fonts/              # Local bundled typography
 ├── tests/              # Automated server + client logic tests and mock fixtures
 ├── HELP.md             # Full user help & reference guide (also served at /HELP.md)
-├── VERSION             # Single-source build version (e.g. 2.3.0) shown in UI, API & EXE title
+├── VERSION             # Single-source build version (e.g. 2.4.0) shown in UI, API & EXE title
 ├── docs/screenshots/   # UI screenshots for documentation
 ├── .env.example        # Sample environment configuration
 └── requirements.txt    # Python dependencies (python-dotenv, pywebview, pyinstaller)

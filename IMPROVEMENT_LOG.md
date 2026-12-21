@@ -56,6 +56,7 @@ python -m py_compile server.py desktop.py; if ($LASTEXITCODE -ne 0) { exit $LAST
 3. **Static Asset Packaging Parity:** Whenever a new file is added to `STATIC_EXACT_ALLOWLIST` in `server.py`, update `build_windows.bat`, `build_mac.sh`, `.github/workflows/build.yml`, and `README.md` in the same pass so standalone `.exe`/`.app` bundles never 404.
 4. **Timer-Free Pure Logic Sandboxes:** When testing client UI modules in Node `vm`, always stub non-essential UI timers (`setTimeout`/`setInterval`) and `document.createElement` so Toast/animation timers never stall the test runner event loop.
 5. **Drain Small Request Bodies Before Early 4xx on Windows:** In Python `BaseHTTPRequestHandler`, drain small (`<=64 KB`) POST/PUT request bodies before sending early `403`/`404` responses so Windows TCP stacks never send a premature `RST` (`WinError 10053`) before the client reads the HTTP error status.
+6. **Isolated Headless Browser Profiles:** Always invoke headless Chromium/Edge with `--user-data-dir=<tempdir> --no-first-run --disable-extensions --virtual-time-budget=3000` so E2E tests never stall on an open desktop browser profile lock or background component updater.
 
 ## Failed / Reverted Experiments
 - *(None yet.)*
@@ -72,22 +73,25 @@ python -m py_compile server.py desktop.py; if ($LASTEXITCODE -ne 0) { exit $LAST
 - **Run 3 — Pass 1 (`85f08f2` — KEEP — Vertical Leap):** Bumped single-source `VERSION` to `2.3.0`. Added persistent **Watchlist "New Since Last Run" Diff** (`GET/PUT /api/seen` → atomic gitignored `seen.json`, `SeenTracker`, `★ Unseen` card badge & 1-click filter toggle). Verified by 21/21 tests.
 - **Run 3 — Pass 2 (`9a69b4e` — KEEP — Lateral Leap):** Added **Local AI Collection Digest** via loopback-locked `POST /api/ai/digest` (strict SSRF guard blocking non-loopback hosts, LM Studio `/v1/chat/completions`, configurable `LMSTUDIO_URL` in Settings, `✦ Local AI Digest` modal with Copy/Download `.md`, `MOCK_AI=1` test mode). Verified by 22/22 tests.
 - **Run 3 — Pass 3 (`9e83113` — KEEP — E2E & Resilience):** Added automated headless Edge DOM E2E test (`tests/test_e2e_dom.py`), caught and fixed Windows early-403 TCP RST (`_drain_small_body()` in `server.py`), added `?theme=light|dark` preview param, synced in-app Help modal, and visually verified both Dark (`run3_dark.png`) and Light (`run3_light.png`) themes. Verified by 23/23 tests.
+- **Run 4 — Pass 1 (`da4c0ba` — KEEP — Vertical Leap):** Bumped `VERSION` to `2.4.0`, wired automatic version-keyed cache busting (`style.css?v=__APP_VERSION__`, `app.js?v=__APP_VERSION__`), and shipped **Multi-Preset Batch Radar (`⚡ Check All Presets`)** with sequential execution, abort support, cross-preset deduplication (`mergeRadarResults()`), per-preset `SeenTracker` diffing, and preset-source tags. Verified by 24/24 tests.
+- **Run 4 — Pass 2 (`38a2503` — KEEP — Lateral Leap):** Shipped **Duration Filter** (`No Shorts ≥1m`, `Short <4m`, `Medium 4–20m`, `Long 20m+`) + **Smart Sorts** (`Newest First`, `Longest First`, `Shortest First`) via `parseDurationSeconds()`, and hardened `tests/test_e2e_dom.py` with isolated Edge profile + `--virtual-time-budget=3000`. Verified by 25/25 tests.
+- **Run 4 — Pass 3 (`7cf9e54` — KEEP — Power-User Craft):** Added **Per-Video Research Notes** across Saved Lists (inline auto-saving `.list-item-note-input` → `lists.json`), Markdown exports (`— *note*`), CSV exports (`Notes` column), and LM Studio `_build_digest_prompt()`. Verified by 26/26 tests and `run4_home.png`.
 
-## Final Scorecard (Run 3 — Evidence-Capped)
-| Dimension | Run 2 Final | Run 3 Final | Hard Evidence |
+## Final Scorecard (Run 4 — Evidence-Capped)
+| Dimension | Run 3 Final | Run 4 Final | Hard Evidence |
 | :--- | :---: | :---: | :--- |
-| 1. Core Value | 9 | **9** | Added Watchlist `★ Unseen` diff (`/api/seen`), Local AI Collection Digest via LM Studio (`/api/ai/digest`), and `v2.3.0` single-source QC parity across Git/API/UI/EXE. |
-| 2. UX & Flow | 9 | **9** | 1-click `★ Unseen` filter isolates new videos on repeat runs; 1-click `✦ Local AI Digest` synthesizes curated collections offline; both Dark (`run3_dark.png`) and Light (`run3_light.png`) themes visually audited. |
-| 3. Visual Craft | 8 | **9** | Both obsidian Dark and editorial paper Light themes verified cleanly at 1440×900 (`run3_dark.png`, `run3_light.png`) with zero clipping or contrast defects. |
+| 1. Core Value | 9 | **9.5** | Added Multi-Preset Batch Radar (`⚡ Check All Presets`), Duration filter (`No Shorts ≥1m`, `Long 20m+`), Date/Duration sorts, Per-Video Research Notes across Lists/Exports/AI Digest, and `v2.4.0` auto cache-busting & EXE parity. |
+| 2. UX & Flow | 9 | **9.5** | 1-click multi-watchlist sweep, 1-click Shorts exclusion, inline auto-saving research notes, zero manual `Ctrl+Shift+R` cache staleness (`?v=2.4.0`), visually verified in `run4_home.png`. |
+| 3. Visual Craft | 9 | **9** | Crisp `v2.4.0` stamp and balanced Duration/Sort toolbar (`run4_home.png`). |
 | 4. Sound & Feedback | N/A | N/A | Silent local research studio. |
-| 5. Performance | 9 | **9** | 10k-item filter `8.06 ms`; 11 JS unit tests `105 ms`; 12 Python tests including live headless Edge DOM render in `6.48s`. |
-| 6. Code & Asset Health | 9 | **9** | 19 → 23 automated tests (`test_server.py` 11/11 + `test_e2e_dom.py` 1/1 + `test_app_logic.mjs` 11/11); zero stale files; `VERSION` `2.3.0` bundled across all platforms. |
-| 7. Resilience & Data Safety | 8 | **9** | Loopback-only SSRF guard on `/api/ai/digest` (`test_ai_digest_mock_and_ssrf_guard`), atomic locked `seen.json`, and Windows TCP RST fix (`_drain_small_body()`). |
-| 8. Accessibility | 7 | **8** | Light & Dark theme visual contrast verified (`run3_light.png`, `run3_dark.png`); `aria-pressed` on `★ Unseen` toggle; full keyboard/modal support on AI Digest modal. |
-| 9. Identity | 9 | **9** | Complete local-first Screening Room studio: Boolean Search → Watchlist Diff → Collection Tray → Instant Playlist & Local AI Digest. |
-| 10. Signature Wow | 9 | **9** | Re-running a saved preset, filtering `★ Unseen`, launching `Play All on YouTube`, and generating an offline LM Studio research brief — all 100% local. |
+| 5. Performance | 9 | **9** | 10k-item filter `7.95 ms`; 14 JS unit tests `126.3 ms`; 12 Python tests incl. isolated headless Edge DOM E2E in `6.46s`. |
+| 6. Code & Asset Health | 9 | **9.5** | `23` → **`26`** automated tests (`test_server.py` 11/11 + `test_e2e_dom.py` 1/1 + `test_app_logic.mjs` 14/14); deterministic isolated E2E browser runs; zero stale files. |
+| 7. Resilience & Data Safety | 9 | **9** | Abortable batch radar, atomic `lists.json`/`presets.json`/`seen.json`/`.env` writes, loopback-locked AI Digest, isolated Edge test profile. |
+| 8. Accessibility | 8 | **8** | Explicit `aria-label` on Duration filter and per-video note inputs; Dark & Light themes verified. |
+| 9. Identity | 9 | **9.5** | End-to-end local research workbench: Boolean Builder → Batch Radar → Screening Room + Duration Filter → Annotated Collections → Instant Playlist & Local AI Digest. |
+| 10. Signature Wow | 9 | **9.5** | Running `⚡ Check All Presets`, filtering `No Shorts (≥1m)` + `★ Unseen`, jotting inline research notes, and feeding them into `✦ Local AI Digest` or `Play All on YouTube` 100% locally. |
 
 ## Next Run Targets & Bold Bets
-1. **Bold Vertical Bet — Multi-Preset Batch Radar ("Check All Presets"):** Run all saved presets sequentially (with polite pacing + progress bar) and surface a unified "New Today Across All Watchlists" digest.
-2. **Bold Lateral Bet — Local yt-dlp Audio/Transcript Sidecar Hook:** Optional local-only integration to pull clean transcripts or chapters for a single previewed video so LM Studio can summarize *spoken content*, not just titles/descriptions.
-3. **Interactive Populated-Grid Headless E2E (CDP):** Drive click-through tests on populated mock search results (keep/hide/exclude-channel/drag-to-tray) via headless Chromium DevTools Protocol.
+1. **Bold Lateral Bet — Local `yt-dlp` Caption/Transcript Hook for LM Studio:** Optional local-only transcript fetch on a single previewed video so LM Studio can summarize *spoken content* and extract exact timestamps.
+2. **Bold Vertical Bet — Scheduled Background Radar (Desktop Notifications):** Optional opt-in local timer in `server.py` to periodically check pinned presets and surface an unread badge when new videos drop.
+3. **Interactive Populated-Grid Headless E2E (CDP):** Drive click-through assertions on populated mock search results (keep/hide/exclude-channel/drag-to-tray) via headless Chromium DevTools Protocol.
