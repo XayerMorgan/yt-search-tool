@@ -60,6 +60,7 @@ class HeadlessDomE2ETest(unittest.TestCase):
                 '--disable-gpu',
                 '--no-first-run',
                 '--disable-extensions',
+                '--virtual-time-budget=3000',
                 f'--user-data-dir={profile_dir}',
                 '--dump-dom',
                 f'http://127.0.0.1:{self.port}/',

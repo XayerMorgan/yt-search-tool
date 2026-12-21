@@ -55,7 +55,7 @@ function loadAppSandbox() {
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    code + '\n;this.__EXPORTS = { App, QueryBuilder, ExportManager, ResultsManager, PresetsManager, SeenTracker, buildYoutubePlaylistUrl, parseNumericStat, parseDurationSeconds, formatNumber, extractVideoId, escapeHtml, highlightText };',
+    code + '\n;this.__EXPORTS = { App, QueryBuilder, ExportManager, ResultsManager, ListsManager, PresetsManager, SeenTracker, buildYoutubePlaylistUrl, parseNumericStat, parseDurationSeconds, formatNumber, extractVideoId, escapeHtml, highlightText };',
     sandbox
   );
   return sandbox.__EXPORTS;
@@ -140,21 +140,22 @@ test('ResultsManager.getItemsToSave prefers selected items over kept items', () 
   assert.deepEqual(kept.items.map(i => i.id), ['a']);
 });
 
-test('ExportManager formats URLs, Markdown, and CSV with escaping', () => {
+test('ExportManager formats URLs, Markdown, and CSV with escaping and notes', () => {
   const { ExportManager } = loadAppSandbox();
   ExportManager.items = [
-    { title: 'Hello [World], "Test"', channel: 'Ch,1', views: '1200', publishedDate: '1 day ago', url: 'https://youtu.be/dQw4w9WgXcQ' }
+    { title: 'Hello [World], "Test"', channel: 'Ch,1', views: '1200', publishedDate: '1 day ago', url: 'https://youtu.be/dQw4w9WgXcQ', note: 'Key benchmark at 08:20' }
   ];
   ExportManager.format = 'urls';
   assert.equal(ExportManager.formatContent(), 'https://youtu.be/dQw4w9WgXcQ');
 
   ExportManager.format = 'markdown';
-  assert.equal(ExportManager.formatContent(), '- [Hello World, "Test"](https://youtu.be/dQw4w9WgXcQ)');
+  assert.equal(ExportManager.formatContent(), '- [Hello World, "Test"](https://youtu.be/dQw4w9WgXcQ) — *Key benchmark at 08:20*');
 
   ExportManager.format = 'csv';
   const csv = ExportManager.formatContent();
-  assert.ok(csv.startsWith('Title,Channel,Views,Published,URL\n'));
+  assert.ok(csv.startsWith('Title,Channel,Views,Published,URL,Notes\n'));
   assert.ok(csv.includes('"Hello [World], ""Test"""'));
+  assert.ok(csv.includes('"Key benchmark at 08:20"'));
 });
 
 test('parseNumericStat and extractVideoId handle edge cases', () => {
@@ -318,4 +319,15 @@ test('parseDurationSeconds and ResultsManager duration filter + date/duration so
 
   App.state.resultsSort = 'date-desc';
   assert.deepEqual(Array.from(ResultsManager.getVisibleResults().map(r => r.id)), ['short1', 'long1', 'med1']);
+});
+
+test('ListsManager.setItemNote updates note and triggers save', () => {
+  const { App, ListsManager } = loadAppSandbox();
+  ListsManager._flushToServer = async () => {};
+  App.state.lists = {
+    Research: [{ url: 'https://youtu.be/aaaaaaaaaaa', title: 'Demo', note: '' }]
+  };
+  assert.equal(ListsManager.setItemNote('Research', 'https://youtu.be/aaaaaaaaaaa', '  Great intro  '), true);
+  assert.equal(App.state.lists.Research[0].note, 'Great intro');
+  assert.equal(ListsManager.setItemNote('Research', 'https://youtu.be/aaaaaaaaaaa', 'Great intro'), false);
 });

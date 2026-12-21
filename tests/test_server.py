@@ -276,6 +276,8 @@ class ServerTestCase(unittest.TestCase):
             self.assertTrue(parsed['ok'])
             self.assertIn('Polti', parsed['digest'])
             self.assertEqual(parsed['model'], 'mock-lmstudio-local')
+            prompt = server._build_digest_prompt('Polti', [{'title': 'Video A', 'note': 'Best breakdown'}])
+            self.assertIn('Note: Best breakdown', prompt)
         finally:
             if prev_mock is None:
                 os.environ.pop('MOCK_AI', None)

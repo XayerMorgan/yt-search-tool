@@ -1368,6 +1368,20 @@ mark.hl { background: transparent; color: var(--accent-300); font-weight: 700; }
 
 .tray-export-btns { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
 .tray-play-all-btn { width: 100%; }
+.list-item-note-input {
+  margin-top: 4px;
+  width: 100%;
+  padding: 4px 8px;
+  border-radius: var(--r-1);
+  border: 1px solid transparent;
+  background: var(--surface-0);
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: var(--t-12);
+  transition: border-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
+}
+.list-item-note-input:hover { border-color: var(--line); }
+.list-item-note-input:focus { outline: none; border-color: var(--accent-400); color: var(--text); }
 
 /* Fly-to-mosaic ghost */
 .fly-thumb-ghost {

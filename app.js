@@ -1733,13 +1733,17 @@ const ExportManager = {
 
   formatContent() {
     if (this.format === 'markdown') {
-      return this.items.map(i => `- [${(i.title || i.url).replace(/[\[\]]/g, '')}](${i.url})`).join('\n');
+      return this.items.map(i => {
+        const title = (i.title || i.url).replace(/[\[\]]/g, '');
+        const note = (i.note || '').trim();
+        return `- [${title}](${i.url})${note ? ` — *${note}*` : ''}`;
+      }).join('\n');
     }
     if (this.format === 'csv') {
       const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      const header = 'Title,Channel,Views,Published,URL';
+      const header = 'Title,Channel,Views,Published,URL,Notes';
       const rows = this.items.map(i =>
-        [i.title || '', i.channel || '', i.views || '', i.publishedDate || '', i.url || ''].map(esc).join(',')
+        [i.title || '', i.channel || '', i.views || '', i.publishedDate || '', i.url || '', i.note || ''].map(esc).join(',')
       );
       return [header, ...rows].join('\n');
     }
@@ -2790,10 +2794,23 @@ const ListsManager = {
       thumbnail: i.thumbnail || thumbFromUrl(i.url),
       channel: i.channel || '',
       views: i.views || '',
-      publishedDate: i.publishedDate || ''
+      publishedDate: i.publishedDate || '',
+      note: i.note || ''
     })));
     this.save();
     return newItems.length;
+  },
+
+  setItemNote(listName, url, note) {
+    const list = App.state.lists[listName];
+    if (!list) return false;
+    const item = list.find(i => i.url === url);
+    if (!item) return false;
+    const clean = String(note || '').trim();
+    if ((item.note || '') === clean) return false;
+    item.note = clean;
+    this.save();
+    return true;
   },
 
   deleteItem(listName, url) {
@@ -2999,6 +3016,17 @@ const ListsManager = {
     div.querySelectorAll('.btn-delete-item').forEach(btn => {
       btn.addEventListener('click', () => this.deleteItem(name, btn.dataset.url));
     });
+    div.querySelectorAll('.list-item-note-input').forEach(inp => {
+      const commitNote = () => {
+        if (this.setItemNote(name, inp.dataset.url, inp.value)) {
+          Toast.show('Saved note.', 'info', 1600);
+        }
+      };
+      inp.addEventListener('blur', commitNote);
+      inp.addEventListener('keydown', e => {
+        if (e.key === 'Enter') { e.preventDefault(); inp.blur(); }
+      });
+    });
 
     return div;
   },
@@ -3011,6 +3039,7 @@ const ListsManager = {
       <div class="list-item-info">
         <div class="list-item-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title || item.url)}</div>
         <div class="list-item-url">${escapeHtml(item.url)}</div>
+        <input type="text" class="list-item-note-input" data-url="${escapeHtml(item.url)}" value="${escapeHtml(item.note || '')}" placeholder="Add a research note…" aria-label="Note for ${escapeHtml(item.title || item.url)}">
       </div>
       <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" class="btn-icon" title="Open on YouTube" aria-label="Open on YouTube">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>

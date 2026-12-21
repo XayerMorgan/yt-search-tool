@@ -258,8 +258,14 @@ def _build_digest_prompt(list_name, items):
         views = str(item.get('views') or '').strip()
         date = str(item.get('publishedDate') or '').strip()
         url = str(item.get('url') or '').strip()
+        note = str(item.get('note') or '').strip()
         meta = ' · '.join(p for p in (channel, f'{views} views' if views else '', date) if p)
-        lines.append(f'{idx}. {title}' + (f' ({meta})' if meta else '') + (f' — {url}' if url else ''))
+        lines.append(
+            f'{idx}. {title}'
+            + (f' ({meta})' if meta else '')
+            + (f' — Note: {note}' if note else '')
+            + (f' — {url}' if url else '')
+        )
     return (
         f'Collection: "{list_name}" ({len(items)} YouTube videos)\n\n'
         + '\n'.join(lines)
