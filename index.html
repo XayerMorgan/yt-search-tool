@@ -418,10 +418,21 @@
                 <input type="search" class="form-input compact-input" id="results-filter-input" placeholder="Filter titles or channels…" aria-label="Filter current results">
               </div>
 
+              <select class="form-select compact-select" id="results-duration-select" aria-label="Filter by video duration">
+                <option value="any">Any length</option>
+                <option value="no-shorts">No Shorts (≥1m)</option>
+                <option value="short">Short (&lt;4m)</option>
+                <option value="medium">Medium (4–20m)</option>
+                <option value="long">Long (20m+)</option>
+              </select>
+
               <select class="form-select compact-select" id="results-sort-select" aria-label="Sort results">
                 <option value="relevance">Relevance</option>
+                <option value="date-desc">Newest First</option>
                 <option value="views-desc">Most Views</option>
                 <option value="likes-desc">Most Likes</option>
+                <option value="duration-desc">Longest First</option>
+                <option value="duration-asc">Shortest First</option>
                 <option value="title-asc">Title (A–Z)</option>
               </select>
 

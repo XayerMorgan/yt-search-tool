@@ -55,7 +55,7 @@ function loadAppSandbox() {
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    code + '\n;this.__EXPORTS = { App, QueryBuilder, ExportManager, ResultsManager, PresetsManager, SeenTracker, buildYoutubePlaylistUrl, parseNumericStat, formatNumber, extractVideoId, escapeHtml, highlightText };',
+    code + '\n;this.__EXPORTS = { App, QueryBuilder, ExportManager, ResultsManager, PresetsManager, SeenTracker, buildYoutubePlaylistUrl, parseNumericStat, parseDurationSeconds, formatNumber, extractVideoId, escapeHtml, highlightText };',
     sandbox
   );
   return sandbox.__EXPORTS;
@@ -291,4 +291,31 @@ test('PresetsManager.mergeRadarResults deduplicates across presets and tags pres
   ]);
   assert.equal(merged.length, 3);
   assert.deepEqual(Array.from(merged.map(m => m._presetName)), ['Local AI', 'Local AI', 'Python']);
+});
+
+test('parseDurationSeconds and ResultsManager duration filter + date/duration sorts', () => {
+  const { App, ResultsManager, parseDurationSeconds } = loadAppSandbox();
+  assert.equal(parseDurationSeconds('0:45'), 45);
+  assert.equal(parseDurationSeconds('12:34'), 754);
+  assert.equal(parseDurationSeconds('1:02:05'), 3725);
+  assert.equal(parseDurationSeconds('LIVE'), -1);
+
+  App.state.results = [
+    { id: 'short1', url: 'https://www.youtube.com/shorts/aaaaaaaaaaa', duration: '0:40', publishedDate: '1 day ago', kept: null, _order: 0 },
+    { id: 'med1', url: 'https://youtu.be/bbbbbbbbbbb', duration: '10:00', publishedDate: '5 days ago', kept: null, _order: 1 },
+    { id: 'long1', url: 'https://youtu.be/ccccccccccc', duration: '45:00', publishedDate: '2 days ago', kept: null, _order: 2 }
+  ];
+
+  App.state.resultsDuration = 'no-shorts';
+  assert.deepEqual(Array.from(ResultsManager.getVisibleResults().map(r => r.id)), ['med1', 'long1']);
+
+  App.state.resultsDuration = 'long';
+  assert.deepEqual(Array.from(ResultsManager.getVisibleResults().map(r => r.id)), ['long1']);
+
+  App.state.resultsDuration = 'any';
+  App.state.resultsSort = 'duration-desc';
+  assert.deepEqual(Array.from(ResultsManager.getVisibleResults().map(r => r.id)), ['long1', 'med1', 'short1']);
+
+  App.state.resultsSort = 'date-desc';
+  assert.deepEqual(Array.from(ResultsManager.getVisibleResults().map(r => r.id)), ['short1', 'long1', 'med1']);
 });

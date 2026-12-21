@@ -29,6 +29,7 @@ const App = {
     results: [],
     resultsFilter: 'all', // all | kept | pending | dismissed
     unseenOnly: false,
+    resultsDuration: 'any', // any | no-shorts | short | medium | long
     resultsSearch: '',
     resultsSort: 'relevance',
     resultsView: 'grid', // list | grid
@@ -95,6 +96,18 @@ function parseNumericStat(val) {
   const num = parseFloat(match[1]);
   const mult = match[2] === 'B' ? 1e9 : match[2] === 'M' ? 1e6 : match[2] === 'K' ? 1e3 : 1;
   return isNaN(num) ? 0 : num * mult;
+}
+
+function parseDurationSeconds(val) {
+  if (val == null || val === '') return -1;
+  if (typeof val === 'number' && Number.isFinite(val)) return Math.max(0, Math.round(val));
+  const s = String(val).trim();
+  if (!s || /^live$/i.test(s)) return -1;
+  if (/^shorts?$/i.test(s)) return 30;
+  const parts = s.split(':').map(p => Number(p.trim()));
+  if (parts.length < 2 || parts.length > 3 || parts.some(n => !Number.isFinite(n) || n < 0)) return -1;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return parts[0] * 3600 + parts[1] * 60 + parts[2];
 }
 
 function formatNumber(n) {
@@ -1819,6 +1832,12 @@ const ResultsManager = {
       this.render();
     });
 
+    $('results-duration-select')?.addEventListener('change', e => {
+      App.state.resultsDuration = e.target.value;
+      App.state.focusedResultIdx = -1;
+      this.render();
+    });
+
     $('results-sort-select')?.addEventListener('change', e => {
       App.state.resultsSort = e.target.value;
       this.render();
@@ -1865,6 +1884,20 @@ const ResultsManager = {
     else if (f === 'dismissed') list = list.filter(r => r.kept === false);
     if (App.state.unseenOnly) list = list.filter(r => r._isUnseen === true);
 
+    const dur = App.state.resultsDuration;
+    if (dur && dur !== 'any') {
+      list = list.filter(r => {
+        const isShortsUrl = /\/shorts\//i.test(r.url || '');
+        const sec = parseDurationSeconds(r.duration);
+        if (dur === 'no-shorts') return !isShortsUrl && (sec === -1 || sec >= 60);
+        if (sec < 0) return false;
+        if (dur === 'short') return sec < 240;
+        if (dur === 'medium') return sec >= 240 && sec <= 1200;
+        if (dur === 'long') return sec > 1200;
+        return true;
+      });
+    }
+
     const q = App.state.resultsSearch;
     if (q) {
       list = list.filter(r =>
@@ -1873,10 +1906,24 @@ const ResultsManager = {
     }
 
     const sort = App.state.resultsSort;
-    if (sort === 'views-desc') {
+    if (sort === 'date-desc') {
+      list.sort((a, b) => {
+        const da = QueryBuilder.parsePublishedDate(a.publishedDate)?.getTime() || 0;
+        const db = QueryBuilder.parsePublishedDate(b.publishedDate)?.getTime() || 0;
+        return db - da;
+      });
+    } else if (sort === 'views-desc') {
       list.sort((a, b) => parseNumericStat(b.views) - parseNumericStat(a.views));
     } else if (sort === 'likes-desc') {
       list.sort((a, b) => parseNumericStat(b.likes) - parseNumericStat(a.likes));
+    } else if (sort === 'duration-desc') {
+      list.sort((a, b) => parseDurationSeconds(b.duration) - parseDurationSeconds(a.duration));
+    } else if (sort === 'duration-asc') {
+      list.sort((a, b) => {
+        const sa = parseDurationSeconds(a.duration);
+        const sb = parseDurationSeconds(b.duration);
+        return (sa < 0 ? 1e9 : sa) - (sb < 0 ? 1e9 : sb);
+      });
     } else if (sort === 'title-asc') {
       list.sort((a, b) => (a.title || '').localeCompare(b.title || ''));
     } else {
@@ -2040,7 +2087,10 @@ const ResultsManager = {
       </div>`;
       $('empty-reset-filter-btn')?.addEventListener('click', () => {
         App.state.resultsSearch = '';
+        App.state.resultsDuration = 'any';
+        App.state.unseenOnly = false;
         if ($('results-filter-input')) $('results-filter-input').value = '';
+        if ($('results-duration-select')) $('results-duration-select').value = 'any';
         this.setFilterTab('all', true);
       });
       return;

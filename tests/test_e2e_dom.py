@@ -52,8 +52,18 @@ class HeadlessDomE2ETest(unittest.TestCase):
             self.tmpdir.cleanup()
 
     def test_headless_rendered_dom_has_v230_and_core_controls(self):
+        profile_dir = os.path.join(self.tmpdir.name, 'edge_profile')
         res = subprocess.run(
-            [self.browser, '--headless=new', '--disable-gpu', '--dump-dom', f'http://127.0.0.1:{self.port}/'],
+            [
+                self.browser,
+                '--headless=new',
+                '--disable-gpu',
+                '--no-first-run',
+                '--disable-extensions',
+                f'--user-data-dir={profile_dir}',
+                '--dump-dom',
+                f'http://127.0.0.1:{self.port}/',
+            ],
             capture_output=True, text=True, timeout=20, check=True
         )
         dom = res.stdout
@@ -63,6 +73,7 @@ class HeadlessDomE2ETest(unittest.TestCase):
         self.assertIn('id="tray-play-all-btn"', dom)
         self.assertIn('id="tray-ai-digest-btn"', dom)
         self.assertIn('id="unseen-only-btn"', dom)
+        self.assertIn('id="results-duration-select"', dom)
         self.assertNotIn('__APP_VERSION__', dom)
         self.assertNotIn('__APP_TOKEN__', dom)
 
