@@ -3458,6 +3458,140 @@ function setupEyeToggle(inputId, btnId, labelName) {
   });
 }
 
+// ── Command Palette (Ctrl+K) ──────────────────────────
+const CommandPalette = {
+  items: [],
+  activeIdx: 0,
+
+  init() {
+    $('desk-cmd-btn')?.addEventListener('click', () => this.open());
+    const inp = $('cmd-palette-input');
+    inp?.addEventListener('input', () => {
+      this.activeIdx = 0;
+      this.render(inp.value);
+    });
+    inp?.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (this.items.length) {
+          this.activeIdx = (this.activeIdx + 1) % this.items.length;
+          this.syncActive();
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (this.items.length) {
+          this.activeIdx = (this.activeIdx - 1 + this.items.length) % this.items.length;
+          this.syncActive();
+        }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const chosen = this.items[this.activeIdx];
+        if (chosen) this.execute(chosen);
+      }
+    });
+  },
+
+  buildCommands() {
+    const cmds = [
+      { id: 'act-search', label: 'Focus Search Bar', category: 'Action', keywords: 'search query find', run: () => { Nav.go('search'); $('base-query-input')?.focus(); } },
+      { id: 'act-radar', label: '⚡ Check All Saved Presets (Batch Radar)', category: 'Action', keywords: 'radar presets batch check all', run: () => PresetsManager.runAllRadar() },
+      { id: 'act-play', label: '▷ Play Active Collection on YouTube', category: 'Action', keywords: 'play playlist queue youtube', run: () => $('tray-play-all-btn')?.click() },
+      { id: 'act-digest', label: '✦ Local AI Digest (LM Studio)', category: 'Action', keywords: 'ai digest summarize lm studio local', run: () => $('tray-ai-digest-btn')?.click() },
+      { id: 'act-noshorts', label: 'Filter: No Shorts (≥1m)', category: 'Filter', keywords: 'shorts duration filter length', run: () => { App.state.resultsDuration = 'no-shorts'; if ($('results-duration-select')) $('results-duration-select').value = 'no-shorts'; ResultsManager.render(); Toast.show('Filtered out Shorts (<1m).', 'info', 2000); } },
+      { id: 'act-long', label: 'Filter: Long Videos (20m+)', category: 'Filter', keywords: 'long deep dive duration 20m', run: () => { App.state.resultsDuration = 'long'; if ($('results-duration-select')) $('results-duration-select').value = 'long'; ResultsManager.render(); Toast.show('Showing Long videos (20m+).', 'info', 2000); } },
+      { id: 'act-theme', label: `Switch to ${App.state.theme === 'dark' ? 'Light' : 'Dark'} Theme`, category: 'Theme', keywords: 'theme dark light appearance', run: () => ThemeManager.apply(App.state.theme === 'dark' ? 'light' : 'dark', true) },
+      { id: 'act-lists', label: 'Open Saved Lists', category: 'Navigate', keywords: 'lists collections saved', run: () => Nav.go('lists') },
+      { id: 'act-settings', label: 'Open Settings & API Keys', category: 'Navigate', keywords: 'settings keys serpapi apify lm studio', run: () => Nav.go('settings') },
+      { id: 'act-help', label: 'Open Help & Shortcuts', category: 'Navigate', keywords: 'help shortcuts docs guide', run: () => ModalManager.open('modal-help') }
+    ];
+
+    (App.state.savedPresets || []).forEach(p => {
+      cmds.push({
+        id: `preset-${p.name}`,
+        label: `Load Preset: ${p.name}`,
+        category: 'Preset',
+        keywords: `${p.name} ${p.baseQuery || ''}`,
+        run: () => {
+          QueryBuilder.loadSnapshot(p);
+          Nav.go('search');
+          Toast.show(`Loaded preset "${p.name}".`, 'info', 2000);
+        }
+      });
+    });
+
+    Object.keys(App.state.lists || {}).forEach(name => {
+      cmds.push({
+        id: `list-${name}`,
+        label: `Switch Collection: ${name} (${App.state.lists[name].length})`,
+        category: 'Collection',
+        keywords: `${name} collection list`,
+        run: () => {
+          App.state.activeTrayList = name;
+          CollectionTray.render();
+          ResultsManager.updateSelectionBar();
+          Toast.show(`Active collection: "${name}".`, 'info', 2000);
+        }
+      });
+    });
+
+    return cmds;
+  },
+
+  filterCommands(commands, query) {
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) return commands;
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return commands.filter(c => {
+      const hay = `${c.label} ${c.category} ${c.keywords || ''}`.toLowerCase();
+      return tokens.every(t => hay.includes(t));
+    });
+  },
+
+  open() {
+    const inp = $('cmd-palette-input');
+    if (inp) inp.value = '';
+    this.activeIdx = 0;
+    this.render('');
+    ModalManager.open('modal-cmd', inp);
+  },
+
+  render(query = '') {
+    const listEl = $('cmd-palette-list');
+    if (!listEl) return;
+    this.items = this.filterCommands(this.buildCommands(), query);
+    listEl.innerHTML = '';
+    if (!this.items.length) {
+      listEl.innerHTML = '<div class="cmd-empty">No matching commands.</div>';
+      return;
+    }
+    this.items.forEach((cmd, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `cmd-item${idx === this.activeIdx ? ' active' : ''}`;
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', String(idx === this.activeIdx));
+      btn.innerHTML = `<span>${escapeHtml(cmd.label)}</span><span class="cmd-item-cat">${escapeHtml(cmd.category)}</span>`;
+      btn.addEventListener('click', () => this.execute(cmd));
+      listEl.appendChild(btn);
+    });
+  },
+
+  syncActive() {
+    const btns = $$('#cmd-palette-list .cmd-item');
+    btns.forEach((b, i) => {
+      const act = i === this.activeIdx;
+      b.classList.toggle('active', act);
+      b.setAttribute('aria-selected', String(act));
+      if (act) b.scrollIntoView({ block: 'nearest' });
+    });
+  },
+
+  execute(cmd) {
+    ModalManager.close('modal-cmd');
+    if (typeof cmd?.run === 'function') cmd.run();
+  }
+};
+
 // ── Collection Tray (Concept A) ───────────────────────
 const CollectionTray = {
   _justAddedUrls: new Set(),
@@ -3707,6 +3841,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   ListsManager.init();
   PresetsManager.init();
   CollectionTray.init();
+  CommandPalette.init();
 
   // Concept A: Desk mode default + Composer Popover + Segmented Controls + Selection Bar
   $('main-content')?.classList.add('desk-active');
@@ -3929,6 +4064,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Global keyboard shortcuts
   document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if (ModalManager.stack.includes('modal-cmd')) ModalManager.close('modal-cmd');
+      else CommandPalette.open();
+      return;
+    }
+
     if (e.key === 'Escape') {
       if (ModalManager.closeTop()) return;
       if ($('rule-popover') && !$('rule-popover').hidden) {

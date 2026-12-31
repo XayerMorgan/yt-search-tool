@@ -1383,6 +1383,68 @@ mark.hl { background: transparent; color: var(--accent-300); font-weight: 700; }
 .list-item-note-input:hover { border-color: var(--line); }
 .list-item-note-input:focus { outline: none; border-color: var(--accent-400); color: var(--text); }
 
+/* ── Command Palette (Ctrl+K) ── */
+.modal-box-cmd {
+  max-width: 560px;
+  padding: 0;
+  overflow: hidden;
+}
+.cmd-input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--line);
+}
+.cmd-input-row svg { width: 16px; height: 16px; stroke: var(--text-3); fill: none; stroke-width: 2; flex-shrink: 0; }
+.cmd-input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--t-14);
+  outline: none;
+}
+.cmd-list {
+  max-height: 360px;
+  overflow-y: auto;
+  padding: var(--s-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cmd-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--t-13);
+  text-align: left;
+  cursor: pointer;
+}
+.cmd-item.active, .cmd-item:hover {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+}
+.cmd-item-cat {
+  font-size: 11px;
+  color: var(--text-3);
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: var(--surface-1);
+  flex-shrink: 0;
+}
+.cmd-empty { padding: var(--s-4); text-align: center; color: var(--text-3); font-size: var(--t-13); }
+
 /* Fly-to-mosaic ghost */
 .fly-thumb-ghost {
   position: fixed;

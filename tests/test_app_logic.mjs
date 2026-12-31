@@ -55,7 +55,7 @@ function loadAppSandbox() {
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    code + '\n;this.__EXPORTS = { App, QueryBuilder, ExportManager, ResultsManager, ListsManager, PresetsManager, SeenTracker, buildYoutubePlaylistUrl, parseNumericStat, parseDurationSeconds, formatNumber, extractVideoId, escapeHtml, highlightText };',
+    code + '\n;this.__EXPORTS = { App, QueryBuilder, ExportManager, ResultsManager, ListsManager, PresetsManager, SeenTracker, CommandPalette, buildYoutubePlaylistUrl, parseNumericStat, parseDurationSeconds, formatNumber, extractVideoId, escapeHtml, highlightText };',
     sandbox
   );
   return sandbox.__EXPORTS;
@@ -330,4 +330,21 @@ test('ListsManager.setItemNote updates note and triggers save', () => {
   assert.equal(ListsManager.setItemNote('Research', 'https://youtu.be/aaaaaaaaaaa', '  Great intro  '), true);
   assert.equal(App.state.lists.Research[0].note, 'Great intro');
   assert.equal(ListsManager.setItemNote('Research', 'https://youtu.be/aaaaaaaaaaa', 'Great intro'), false);
+});
+
+test('CommandPalette builds and filters commands across actions, presets, and collections', () => {
+  const { App, CommandPalette } = loadAppSandbox();
+  App.state.savedPresets = [{ name: 'Weekly AI', baseQuery: 'local llm' }];
+  App.state.lists = { Polti: [{ url: 'https://youtu.be/aaaaaaaaaaa' }] };
+
+  const all = CommandPalette.buildCommands();
+  assert.ok(all.some(c => c.id === 'preset-Weekly AI'));
+  assert.ok(all.some(c => c.id === 'list-Polti'));
+
+  const filtered = CommandPalette.filterCommands(all, 'polti');
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].id, 'list-Polti');
+
+  const multiToken = CommandPalette.filterCommands(all, 'ai digest');
+  assert.ok(multiToken.some(c => c.id === 'act-digest'));
 });

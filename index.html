@@ -89,6 +89,9 @@
             <p class="panel-subtitle">Boolean YouTube research desk</p>
           </div>
           <div class="panel-actions">
+            <button type="button" class="btn btn-ghost btn-sm" id="desk-cmd-btn" title="Open Command Palette (Ctrl+K)">
+              <kbd>Ctrl+K</kbd> Commands
+            </button>
             <button type="button" class="btn btn-ghost btn-sm" id="focus-search-btn" title="Focus search (/)">
               <kbd>/</kbd> Focus search
             </button>
@@ -879,6 +882,20 @@
       <button type="button" class="btn btn-secondary" id="ai-digest-download-btn" disabled>Download .md</button>
       <button type="button" class="btn btn-primary" id="ai-digest-copy-btn" disabled>Copy Markdown</button>
     </div>
+  </div>
+</div>
+
+
+<!-- ── Modal: Command Palette (Ctrl+K) ── -->
+<div id="modal-cmd" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cmd-palette-label" aria-hidden="true">
+  <div class="modal-box modal-box-cmd">
+    <div class="cmd-input-row">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+      <input type="text" id="cmd-palette-input" class="cmd-input" placeholder="Type a command, preset, or collection…" autocomplete="off" aria-label="Command palette search">
+      <span id="cmd-palette-label" class="sr-only-select">Command Palette</span>
+      <kbd>Esc</kbd>
+    </div>
+    <div id="cmd-palette-list" class="cmd-list" role="listbox" aria-label="Available commands"></div>
   </div>
 </div>
 
