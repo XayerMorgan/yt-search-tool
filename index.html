@@ -656,6 +656,17 @@
           </div>
         </div>
 
+        <!-- Workspace Backup & Restore -->
+        <div class="glass-card" style="margin-top:16px;">
+          <div class="section-label">Workspace Backup &amp; Portability</div>
+          <p class="panel-subtitle" style="margin:6px 0 12px;">Export or restore your Saved Lists (with notes), Query Presets, and Watchlist Seen History in one JSON file. API keys are never included.</p>
+          <div class="settings-actions-row">
+            <button type="button" class="btn btn-secondary btn-sm" id="workspace-export-btn">Export Workspace Backup</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="workspace-import-btn">Restore Workspace Backup</button>
+            <input type="file" id="workspace-import-input" accept=".json,application/json" hidden>
+          </div>
+        </div>
+
         <!-- Privacy Note -->
         <div class="glass-card privacy-card">
           <div class="section-label">Privacy &amp; Local Execution</div>
@@ -957,6 +968,7 @@
       <section class="help-section">
         <h3>Keyboard Shortcuts</h3>
         <div class="shortcuts-grid">
+          <div class="shortcut-item"><kbd>Ctrl</kbd> + <kbd>K</kbd> <span>Open Command Palette (actions, presets, collections)</span></div>
           <div class="shortcut-item"><kbd>/</kbd> <span>Focus the search bar</span></div>
           <div class="shortcut-item"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> <span>Run search from Search or Results</span></div>
           <div class="shortcut-item"><kbd>1</kbd> – <kbd>4</kbd> <span>Switch panels (Search, Results, Lists, Settings)</span></div>

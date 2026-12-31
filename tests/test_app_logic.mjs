@@ -55,7 +55,7 @@ function loadAppSandbox() {
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    code + '\n;this.__EXPORTS = { App, QueryBuilder, ExportManager, ResultsManager, ListsManager, PresetsManager, SeenTracker, CommandPalette, buildYoutubePlaylistUrl, parseNumericStat, parseDurationSeconds, formatNumber, extractVideoId, escapeHtml, highlightText };',
+    code + '\n;this.__EXPORTS = { App, QueryBuilder, ExportManager, ResultsManager, ListsManager, PresetsManager, SeenTracker, CommandPalette, WorkspaceBackup, buildYoutubePlaylistUrl, parseNumericStat, parseDurationSeconds, formatNumber, extractVideoId, escapeHtml, highlightText };',
     sandbox
   );
   return sandbox.__EXPORTS;
@@ -347,4 +347,33 @@ test('CommandPalette builds and filters commands across actions, presets, and co
 
   const multiToken = CommandPalette.filterCommands(all, 'ai digest');
   assert.ok(multiToken.some(c => c.id === 'act-digest'));
+});
+
+test('WorkspaceBackup builds secret-free bundle and merges lists, presets, and seen history', () => {
+  const { App, WorkspaceBackup, ListsManager, PresetsManager, SeenTracker } = loadAppSandbox();
+  ListsManager._flushToServer = async () => {};
+  PresetsManager._flushToServer = async () => {};
+  SeenTracker.persist = () => {};
+
+  App.state.lists = { Alpha: [{ url: 'https://youtu.be/aaaaaaaaaaa', title: 'A', note: 'keep me' }] };
+  App.state.savedPresets = [{ name: 'P1', baseQuery: 'llm' }];
+  App.state.seenByQuery = { llm: ['aaaaaaaaaaa'] };
+
+  const bundle = WorkspaceBackup.buildBundle();
+  assert.equal(bundle.schema, 'yt-search-pro-workspace-v1');
+  assert.equal('serpApiKey' in bundle, false);
+  assert.equal('apifyToken' in bundle, false);
+  assert.equal(bundle.lists.length, 1);
+
+  const stats = WorkspaceBackup.mergeBundle({
+    lists: [{ name: 'Alpha', items: [{ url: 'https://youtu.be/bbbbbbbbbbb', title: 'B', note: 'restored note' }] }],
+    presets: [{ name: 'P2', baseQuery: 'python' }],
+    seenByQuery: { llm: ['bbbbbbbbbbb'] }
+  });
+  assert.equal(stats.addedVideos, 1);
+  assert.equal(stats.addedPresets, 1);
+  assert.equal(stats.mergedQueries, 1);
+  assert.equal(App.state.lists.Alpha.length, 2);
+  assert.equal(App.state.lists.Alpha[1].note, 'restored note');
+  assert.throws(() => WorkspaceBackup.mergeBundle(null));
 });

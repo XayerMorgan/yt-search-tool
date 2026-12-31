@@ -3458,6 +3458,110 @@ function setupEyeToggle(inputId, btnId, labelName) {
   });
 }
 
+// ── Workspace Backup & Restore (Lists + Presets + Seen) ──
+const WorkspaceBackup = {
+  init() {
+    $('workspace-export-btn')?.addEventListener('click', () => this.exportBackup());
+    $('workspace-import-btn')?.addEventListener('click', () => $('workspace-import-input')?.click());
+    $('workspace-import-input')?.addEventListener('change', e => this.importBackupFile(e));
+  },
+
+  buildBundle() {
+    const version = document.querySelector('meta[name="app-version"]')?.content || '2.5.0';
+    return {
+      schema: 'yt-search-pro-workspace-v1',
+      version,
+      exportedAt: new Date().toISOString(),
+      lists: ListsManager._toServerArray(App.state.lists || {}),
+      presets: Array.isArray(App.state.savedPresets) ? App.state.savedPresets : [],
+      seenByQuery: App.state.seenByQuery || {}
+    };
+  },
+
+  mergeBundle(bundle) {
+    if (!bundle || typeof bundle !== 'object') throw new Error('Invalid workspace backup format.');
+    let addedVideos = 0;
+    let addedPresets = 0;
+    let mergedQueries = 0;
+
+    if (Array.isArray(bundle.lists)) {
+      const incoming = ListsManager._fromServerArray(bundle.lists);
+      Object.entries(incoming).forEach(([name, items]) => {
+        if (!Array.isArray(items)) return;
+        if (!App.state.lists[name]) App.state.lists[name] = [];
+        const exist = new Set(App.state.lists[name].map(i => i.url));
+        items.forEach(item => {
+          if (item?.url && !exist.has(item.url)) {
+            exist.add(item.url);
+            App.state.lists[name].push(item);
+            addedVideos++;
+          }
+        });
+      });
+      ListsManager.save();
+      ListsManager.render();
+    }
+
+    if (Array.isArray(bundle.presets)) {
+      const existNames = new Set((App.state.savedPresets || []).map(p => String(p.name || '').toLowerCase()));
+      bundle.presets.forEach(p => {
+        const cleanName = String(p?.name || '').trim();
+        if (cleanName && !existNames.has(cleanName.toLowerCase())) {
+          existNames.add(cleanName.toLowerCase());
+          App.state.savedPresets.push(p);
+          addedPresets++;
+        }
+      });
+      PresetsManager.persist();
+      PresetsManager.render();
+    }
+
+    if (bundle.seenByQuery && typeof bundle.seenByQuery === 'object' && !Array.isArray(bundle.seenByQuery)) {
+      Object.entries(bundle.seenByQuery).forEach(([qKey, ids]) => {
+        if (!Array.isArray(ids)) return;
+        const cur = new Set(Array.isArray(App.state.seenByQuery[qKey]) ? App.state.seenByQuery[qKey] : []);
+        const before = cur.size;
+        ids.forEach(id => { if (typeof id === 'string' && id) cur.add(id); });
+        App.state.seenByQuery[qKey] = [...cur].slice(-SeenTracker.MAX_IDS_PER_QUERY);
+        if (cur.size > before) mergedQueries++;
+      });
+      SeenTracker.persist();
+    }
+
+    return { addedVideos, addedPresets, mergedQueries };
+  },
+
+  exportBackup() {
+    const bundle = this.buildBundle();
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `yt-search-pro-workspace-v${bundle.version}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(a.href);
+    Toast.show(`Exported workspace backup (${bundle.lists.length} lists, ${bundle.presets.length} presets).`, 'success');
+  },
+
+  async importBackupFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      const stats = this.mergeBundle(parsed);
+      Toast.show(
+        `Restored workspace: +${stats.addedVideos} video${stats.addedVideos !== 1 ? 's' : ''}, +${stats.addedPresets} preset${stats.addedPresets !== 1 ? 's' : ''}.`,
+        'success'
+      );
+    } catch (err) {
+      Toast.show('Failed to restore workspace backup: ' + err.message, 'error');
+    } finally {
+      e.target.value = '';
+    }
+  }
+};
+
 // ── Command Palette (Ctrl+K) ──────────────────────────
 const CommandPalette = {
   items: [],
@@ -3501,6 +3605,7 @@ const CommandPalette = {
       { id: 'act-long', label: 'Filter: Long Videos (20m+)', category: 'Filter', keywords: 'long deep dive duration 20m', run: () => { App.state.resultsDuration = 'long'; if ($('results-duration-select')) $('results-duration-select').value = 'long'; ResultsManager.render(); Toast.show('Showing Long videos (20m+).', 'info', 2000); } },
       { id: 'act-theme', label: `Switch to ${App.state.theme === 'dark' ? 'Light' : 'Dark'} Theme`, category: 'Theme', keywords: 'theme dark light appearance', run: () => ThemeManager.apply(App.state.theme === 'dark' ? 'light' : 'dark', true) },
       { id: 'act-lists', label: 'Open Saved Lists', category: 'Navigate', keywords: 'lists collections saved', run: () => Nav.go('lists') },
+      { id: 'act-backup', label: 'Export Full Workspace Backup (JSON)', category: 'Action', keywords: 'backup export workspace lists presets', run: () => WorkspaceBackup.exportBackup() },
       { id: 'act-settings', label: 'Open Settings & API Keys', category: 'Navigate', keywords: 'settings keys serpapi apify lm studio', run: () => Nav.go('settings') },
       { id: 'act-help', label: 'Open Help & Shortcuts', category: 'Navigate', keywords: 'help shortcuts docs guide', run: () => ModalManager.open('modal-help') }
     ];
@@ -3841,6 +3946,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   ListsManager.init();
   PresetsManager.init();
   CollectionTray.init();
+  WorkspaceBackup.init();
   CommandPalette.init();
 
   // Concept A: Desk mode default + Composer Popover + Segmented Controls + Selection Bar
