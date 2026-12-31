@@ -12,6 +12,8 @@ import tempfile
 import mimetypes
 import re
 import threading
+import html as html_mod
+import xml.etree.ElementTree as ET
 
 _ENV_LOCK = threading.Lock()
 _LISTS_LOCK = threading.Lock()
@@ -250,7 +252,7 @@ def _validate_loopback_url(raw_url):
     return url
 
 
-def _build_digest_prompt(list_name, items):
+def _build_digest_prompt(list_name, items, transcript=''):
     lines = []
     for idx, item in enumerate(items[:40], 1):
         title = str(item.get('title') or 'Untitled').strip()
@@ -266,6 +268,17 @@ def _build_digest_prompt(list_name, items):
             + (f' — Note: {note}' if note else '')
             + (f' — {url}' if url else '')
         )
+    clean_tr = str(transcript or '').strip()[:12000]
+    if clean_tr and len(items) == 1:
+        return (
+            f'Video: "{items[0].get("title") or list_name}"\n'
+            + '\n'.join(lines)
+            + f'\n\nSpoken Transcript (excerpt):\n{clean_tr}\n\n'
+            'Produce a concise Markdown video brief with:\n'
+            '1. **Core Thesis** (1-2 sentences)\n'
+            '2. **Key Takeaways & Timestamps** (4-6 crisp bullets)\n'
+            '3. **Worth Watching?** (who gets the most value from this video)'
+        )
     return (
         f'Collection: "{list_name}" ({len(items)} YouTube videos)\n\n'
         + '\n'.join(lines)
@@ -274,6 +287,50 @@ def _build_digest_prompt(list_name, items):
         '2. **Recommended Watch Order** (top 3-5 videos to watch first and why)\n'
         '3. **Gaps / Next Search Ideas** (2 suggested follow-up YouTube Boolean queries)'
     )
+
+
+def _fetch_youtube_transcript(video_id):
+    watch_url = f'https://www.youtube.com/watch?v={video_id}&hl=en'
+    req = urllib.request.Request(
+        watch_url,
+        headers={
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+            'Accept-Language': 'en-US,en;q=0.9',
+        },
+    )
+    with urllib.request.urlopen(req, context=_ssl_ctx, timeout=15) as resp:
+        page = resp.read().decode('utf-8', errors='replace')
+
+    m = re.search(r'"captionTracks"\s*:\s*(\[.*?\])', page)
+    if not m:
+        return None
+    tracks = json.loads(m.group(1))
+    if not tracks:
+        return None
+
+    chosen = next((t for t in tracks if str(t.get('languageCode', '')).startswith('en')), tracks[0])
+    base_url = chosen.get('baseUrl') or ''
+    if not base_url:
+        return None
+    with urllib.request.urlopen(urllib.request.Request(base_url, headers={'User-Agent': 'Mozilla/5.0'}), context=_ssl_ctx, timeout=15) as tresp:
+        xml_bytes = tresp.read()
+
+    root = ET.fromstring(xml_bytes)
+    parts = []
+    for node in root.findall('.//text'):
+        raw_txt = ''.join(node.itertext())
+        txt = html_mod.unescape(raw_txt).replace('\n', ' ').strip()
+        if not txt:
+            continue
+        start_s = float(node.attrib.get('start', 0) or 0)
+        mm, ss = divmod(int(start_s), 60)
+        parts.append(f'[{mm:02d}:{ss:02d}] {txt}')
+    full_text = '\n'.join(parts)
+    return {
+        'language': chosen.get('languageCode') or 'en',
+        'segments': len(parts),
+        'transcript': full_text[:24000],
+    }
 
 
 class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
@@ -609,7 +666,7 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, {'ok': True, 'digest': mock_md, 'model': 'mock-lmstudio-local'})
             return
 
-        prompt = _build_digest_prompt(list_name, items)
+        prompt = _build_digest_prompt(list_name, items, payload.get('transcript') or '')
         body = {
             'messages': [
                 {'role': 'system', 'content': 'You are a concise YouTube research assistant. Output clean Markdown.'},
@@ -644,6 +701,47 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
             )
         except Exception as e:
             self._send_api_error(500, 'upstream', f'Local AI digest failed: {e}')
+
+    def _handle_transcript(self):
+        try:
+            payload = self._read_json_body()
+        except OverflowError:
+            self._send_api_error(413, 'upstream', 'Request body too large.')
+            return
+        except Exception:
+            self._send_api_error(400, 'upstream', 'Invalid JSON body.')
+            return
+        if not isinstance(payload, dict):
+            self._send_api_error(400, 'upstream', 'Expected a JSON object.')
+            return
+
+        vid = str(payload.get('videoId') or '').strip()
+        if not vid and payload.get('url'):
+            vid = _extract_video_id(str(payload.get('url')))
+        if not re.fullmatch(r'[A-Za-z0-9_-]{11}', vid):
+            self._send_api_error(400, 'upstream', 'Invalid YouTube videoId.')
+            return
+
+        if os.environ.get('MOCK_TRANSCRIPT') == '1':
+            self._send_json(200, {
+                'ok': True,
+                'videoId': vid,
+                'language': 'en',
+                'segments': 2,
+                'transcript': '[00:00] Welcome to this local AI coding walkthrough.\n[01:15] Here are the benchmark results for local inference.',
+            })
+            return
+
+        try:
+            res = _fetch_youtube_transcript(vid)
+            if not res or not res.get('transcript'):
+                self._send_api_error(404, 'upstream', 'No captions available for this video.')
+                return
+            self._send_json(200, {'ok': True, 'videoId': vid, **res})
+        except urllib.error.URLError as e:
+            self._send_api_error(502, 'network', 'Could not reach YouTube for captions.', str(e.reason))
+        except Exception as e:
+            self._send_api_error(500, 'upstream', f'Transcript fetch failed: {e}')
 
     def do_GET(self):
         if not self._check_host():
@@ -770,6 +868,10 @@ class AppHTTPRequestHandler(http.server.BaseHTTPRequestHandler):
 
         if path == '/api/ai/digest':
             self._handle_ai_digest()
+            return
+
+        if path == '/api/transcript':
+            self._handle_transcript()
             return
 
         self.send_error(404, 'Not Found')

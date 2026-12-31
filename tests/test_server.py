@@ -278,11 +278,34 @@ class ServerTestCase(unittest.TestCase):
             self.assertEqual(parsed['model'], 'mock-lmstudio-local')
             prompt = server._build_digest_prompt('Polti', [{'title': 'Video A', 'note': 'Best breakdown'}])
             self.assertIn('Note: Best breakdown', prompt)
+            tr_prompt = server._build_digest_prompt('Video A', [{'title': 'Video A'}], transcript='[00:00] Spoken insight')
+            self.assertIn('Spoken Transcript', tr_prompt)
+            self.assertIn('Spoken insight', tr_prompt)
         finally:
             if prev_mock is None:
                 os.environ.pop('MOCK_AI', None)
             else:
                 os.environ['MOCK_AI'] = prev_mock
+
+    def test_transcript_api_validation_and_mock(self):
+        hdr = {'X-App-Token': server.APP_TOKEN}
+        st_bad, _, _ = self._req('POST', '/api/transcript', body={'videoId': '../../etc/passwd'}, headers=hdr)
+        self.assertEqual(st_bad, 400)
+
+        prev = os.environ.get('MOCK_TRANSCRIPT')
+        os.environ['MOCK_TRANSCRIPT'] = '1'
+        try:
+            st_ok, _, raw = self._req('POST', '/api/transcript', body={'videoId': 'dQw4w9WgXcQ'}, headers=hdr)
+            self.assertEqual(st_ok, 200)
+            parsed = json.loads(raw)
+            self.assertTrue(parsed['ok'])
+            self.assertEqual(parsed['videoId'], 'dQw4w9WgXcQ')
+            self.assertIn('[00:00]', parsed['transcript'])
+        finally:
+            if prev is None:
+                os.environ.pop('MOCK_TRANSCRIPT', None)
+            else:
+                os.environ['MOCK_TRANSCRIPT'] = prev
 
 
 if __name__ == '__main__':

@@ -1637,7 +1637,7 @@ const AIDigestManager = {
     });
   },
 
-  async run(listName, items) {
+  async run(listName, items, options = {}) {
     if (!items || !items.length) {
       Toast.show('Add at least one video before generating a digest.', 'warn');
       return;
@@ -1652,7 +1652,9 @@ const AIDigestManager = {
     const dlBtn = $('ai-digest-download-btn');
 
     if (titleEl) titleEl.textContent = `✦ Local AI Digest — ${this.lastName}`;
-    if (statusEl) statusEl.textContent = `Summarizing ${items.length} video${items.length !== 1 ? 's' : ''} via LM Studio (${App.state.settings.lmStudioUrl})…`;
+    if (statusEl) statusEl.textContent = options.transcript
+      ? `Summarizing spoken transcript via LM Studio (${App.state.settings.lmStudioUrl})…`
+      : `Summarizing ${items.length} video${items.length !== 1 ? 's' : ''} via LM Studio (${App.state.settings.lmStudioUrl})…`;
     if (modelEl) { modelEl.hidden = true; modelEl.textContent = ''; }
     if (outEl) outEl.value = 'Generating local research brief…';
     if (copyBtn) copyBtn.disabled = true;
@@ -1667,6 +1669,7 @@ const AIDigestManager = {
         body: JSON.stringify({
           listName: this.lastName,
           items: items.slice(0, 40),
+          transcript: options.transcript || '',
           lmStudioUrl: App.state.settings.lmStudioUrl
         })
       });
@@ -1772,6 +1775,7 @@ const ExportManager = {
 // ── Video Preview Modal ────────────────────────────────
 const VideoPreview = {
   currentResultId: null,
+  currentResult: null,
 
   init() {
     $('preview-keep-btn')?.addEventListener('click', () => {
@@ -1786,6 +1790,27 @@ const VideoPreview = {
         ModalManager.close('modal-preview');
       }
     });
+    $('preview-ai-summary-btn')?.addEventListener('click', async () => {
+      if (!this.currentResult) return;
+      const item = this.currentResult;
+      const vid = extractVideoId(item.url) || item.id || '';
+      const btn = $('preview-ai-summary-btn');
+      if (btn) { btn.disabled = true; btn.textContent = 'Fetching captions…'; }
+      let transcript = '';
+      try {
+        const res = await apiFetch('/api/transcript', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ videoId: vid, url: item.url })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.transcript) transcript = data.transcript;
+      } catch {} finally {
+        if (btn) { btn.disabled = false; btn.textContent = '✦ Summarize (Local AI)'; }
+      }
+      ModalManager.close('modal-preview');
+      AIDigestManager.run(item.title || 'Video', [item], { transcript });
+    });
   },
 
   open(result) {
@@ -1795,6 +1820,7 @@ const VideoPreview = {
       return;
     }
     this.currentResultId = result.id;
+    this.currentResult = result;
     $('preview-modal-title').textContent = result.title || 'Video Preview';
     $('preview-open-yt-btn').href = result.url;
     $('video-embed-wrap').innerHTML = `<iframe

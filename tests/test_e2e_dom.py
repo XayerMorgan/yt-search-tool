@@ -75,6 +75,7 @@ class HeadlessDomE2ETest(unittest.TestCase):
         self.assertIn('id="tray-ai-digest-btn"', dom)
         self.assertIn('id="unseen-only-btn"', dom)
         self.assertIn('id="results-duration-select"', dom)
+        self.assertIn('id="preview-ai-summary-btn"', dom)
         self.assertNotIn('__APP_VERSION__', dom)
         self.assertNotIn('__APP_TOKEN__', dom)
 
